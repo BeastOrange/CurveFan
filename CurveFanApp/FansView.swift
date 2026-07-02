@@ -94,7 +94,7 @@ struct FansView: View {
 
     private func modeText(fan: Int, info: FanInfo) -> String {
         if state.manualFanIDs.contains(fan) { return "Manual" }
-        if fan == 0, let preset = activeCurvePreset { return "Curve - \(preset.name)" }
+        if fan == state.primaryFanID, let preset = activeCurvePreset { return "Curve - \(preset.name)" }
         switch info.mode {
         case .auto: return "System Auto"
         case .manual: return "Manual"

@@ -38,18 +38,26 @@ public actor FanController {
         }
     }
 
+    public func restoreManualFansAfterWake() async {
+        do {
+            let primary = try await getFanInfo(0)
+            let fanCount = max(primary.fanCount, 1)
+            for fan in 0..<fanCount {
+                let info = fan == 0 ? primary : try await getFanInfo(fan)
+                if info.mode == .manual {
+                    try await unlockAndSetRPM(fan, rpm: Int(info.actualRPM))
+                }
+            }
+        } catch {
+            os_log(.error, "CurveFan wake handling failed: %{public}@", error.localizedDescription)
+        }
+    }
+
     public func observeWakeEvents(from source: WakeEventSource) async {
         await source.observeWake { [weak self] in
             guard let self else { return }
             Task {
-                do {
-                    let info = try await self.getFanInfo(0)
-                    if info.mode == .manual {
-                        try await self.unlockAndSetRPM(0, rpm: Int(info.actualRPM))
-                    }
-                } catch {
-                    os_log(.error, "CurveFan wake handling failed: %{public}@", error.localizedDescription)
-                }
+                await self.restoreManualFansAfterWake()
             }
         }
     }

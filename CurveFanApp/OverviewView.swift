@@ -51,24 +51,24 @@ struct OverviewView: View {
     }
 
     private var fanInfo: FanInfo? {
-        state.fanInfo[0]
+        state.primaryFanInfo
     }
 
     private var isConnected: Bool { state.connectionStatus.isConnected }
     private var selectedPreset: Preset? {
-        if let activeName = state.activePreset?.name,
-           !(state.activePreset?.isAuto ?? false),
-           let current = state.presets.first(where: { $0.name == activeName }) {
+        if let active = state.activePreset,
+           !active.isAuto,
+           let current = state.presets.first(where: { $0.id == active.id }) {
             return current
         }
-        return state.presets.first(where: { $0.name == "Balanced" })
+        return state.presets.first(where: { $0.id == BuiltInPresetID.balanced })
     }
 
     private var controlSummary: String {
         let fanLabel = fanInfo.map { "\($0.fanCount) fan\($0.fanCount == 1 ? "" : "s")" } ?? "fan data pending"
         if state.isManualMode { return "Manual override - \(fanLabel)" }
-        if let name = state.activePreset?.name, !(state.activePreset?.isAuto ?? false) {
-            return "Curve - \(name) - \(fanLabel)"
+        if let active = state.activePreset, !active.isAuto {
+            return "Curve - \(active.name) - \(fanLabel)"
         }
         return "System Auto - \(fanLabel)"
     }

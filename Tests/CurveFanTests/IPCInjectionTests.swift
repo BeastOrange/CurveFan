@@ -8,6 +8,56 @@ private struct FailingTransport: IPCTransport {
     }
 }
 
+private struct ImmediateWakeSource: WakeEventSource {
+    func observeWake(using handler: @escaping @Sendable () -> Void) async {
+        handler()
+    }
+}
+
+private actor WakeTrackingTransport: IPCTransport {
+    private var getFanInfoFansStorage: [Int] = []
+    private var unlockFansStorage: [Int] = []
+    private var writeRPMCallsStorage: [(fan: Int, rpm: Int)] = []
+
+    var getFanInfoFans: [Int] {
+        get async { getFanInfoFansStorage }
+    }
+
+    var unlockFans: [Int] {
+        get async { unlockFansStorage }
+    }
+
+    var writeRPMCalls: [(fan: Int, rpm: Int)] {
+        get async { writeRPMCallsStorage }
+    }
+
+    func roundTrip(_ data: Data) async throws -> Data {
+        let payload = try IPCSerializer.decodeRequest(data)
+        let encoder = JSONEncoder()
+        switch payload.command {
+        case .getFanInfo(let fan):
+            getFanInfoFansStorage.append(fan)
+            let info: FanInfo
+            if fan == 0 {
+                info = FanInfo(fanCount: 2, actualRPM: 2400, minRPM: 1200, maxRPM: 7200, mode: .auto)
+            } else if fan == 1 {
+                info = FanInfo(fanCount: 2, actualRPM: 3000, minRPM: 1200, maxRPM: 7200, mode: .manual)
+            } else {
+                throw IPCError.daemonError("unexpected fan \(fan)")
+            }
+            return try encoder.encode(IPCResponse(success: true, value: nil, fanInfo: info, error: nil))
+        case .unlockFanControl(let fan):
+            unlockFansStorage.append(fan)
+            return try encoder.encode(IPCResponse(success: true, value: nil, error: nil))
+        case .writeFanRPM(let fan, let rpm):
+            writeRPMCallsStorage.append((fan: fan, rpm: rpm))
+            return try encoder.encode(IPCResponse(success: true, value: nil, error: nil))
+        default:
+            throw IPCError.daemonError("unexpected command")
+        }
+    }
+}
+
 private struct LegacyPingOnlyTransport: IPCTransport {
     func roundTrip(_ data: Data) async throws -> Data {
         let request = String(data: data, encoding: .utf8) ?? ""
@@ -44,6 +94,36 @@ final class IPCInjectionTests: XCTestCase {
             // Success: the injected client was used (real shared would try real socket).
             XCTAssertTrue(error is IPCError || (error as? IPCError) != nil || error.localizedDescription.contains("No response"))
         }
+    }
+
+    func testWakeHandlingProcessesAllFansFromFanCount() async {
+        let transport = WakeTrackingTransport()
+        let client = IPCClient(transport: transport)
+        let controller = FanController(ipc: client)
+
+        await controller.restoreManualFansAfterWake()
+
+        let queriedFans = await transport.getFanInfoFans
+        let unlockedFans = await transport.unlockFans
+        let writes = await transport.writeRPMCalls
+        XCTAssertEqual(queriedFans, [0, 1])
+        XCTAssertEqual(unlockedFans, [1])
+        XCTAssertEqual(writes.map(\.fan), [1])
+        XCTAssertEqual(writes.map(\.rpm), [3000])
+    }
+
+    func testWakeHandlingViaWakeEventSource() async {
+        let transport = WakeTrackingTransport()
+        let client = IPCClient(transport: transport)
+        let controller = FanController(ipc: client)
+
+        await controller.observeWakeEvents(from: ImmediateWakeSource())
+        try? await Task.sleep(nanoseconds: 200_000_000)
+
+        let queriedFans = await transport.getFanInfoFans
+        let unlockedFans = await transport.unlockFans
+        XCTAssertEqual(queriedFans, [0, 1])
+        XCTAssertEqual(unlockedFans, [1])
     }
 
     func testIPCClientCanDetectLegacyHelper() async {

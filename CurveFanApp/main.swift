@@ -206,11 +206,11 @@ final class AppState: ObservableObject {
     private func handlePollTick(_ readings: [TemperatureReading]) async {
         temperatures = readings
         do {
-            let info = try await controller.getFanInfo(0)
-            fanInfo[0] = info
+            let info = try await controller.getFanInfo(primaryFanID)
+            fanInfo[primaryFanID] = info
             let count = max(info.fanCount, 1)
             if count > 1 {
-                for fan in 1..<count {
+                for fan in 0..<count where fan != primaryFanID {
                     if let fanInfo = try? await controller.getFanInfo(fan) {
                         self.fanInfo[fan] = fanInfo
                     }
@@ -218,9 +218,11 @@ final class AppState: ObservableObject {
             }
             fanInfo = fanInfo.filter { $0.key < count }
             lastPollDate = Date()
-            appendRPMHistory(info.actualRPM)
-            if manualRPM == 0 {
-                manualRPM = info.actualRPM
+            if let primaryRPM = primaryFanInfo?.actualRPM {
+                appendPrimaryFanRPMHistory(primaryRPM)
+                if manualRPM == 0 {
+                    manualRPM = primaryRPM
+                }
             }
             await curveApplicator.applyActiveCurves(
                 temperatures: temperatures,
@@ -239,21 +241,21 @@ final class AppState: ObservableObject {
         }
     }
 
-    func setManualRPM(_ rpm: Double) async { await setManualRPM(rpm, fan: 0) }
+    func setManualRPM(_ rpm: Double) async { await setManualRPM(rpm, fan: primaryFanID) }
     func setManualRPM(_ rpm: Double, fan: Int) async { await presetActions.setManualRPM(rpm, fan: fan) }
 
     func restoreAuto() async {
-        await presetActions.restoreAuto(knownFanCount: knownFanCount)
+        await presetActions.restoreAuto(fanIDs: fanIDs, knownFanCount: knownFanCount)
         activePreset = .auto
     }
     func restoreAuto(fan: Int) async {
         await presetActions.restoreAuto(fan: fan)
-        if fan == 0 { activePreset = .auto }
+        if fan == primaryFanID { activePreset = .auto }
     }
 
     func restoreAutoForShutdown() async {
         pollingController.stop()
-        await presetActions.restoreAutoForShutdown(knownFanCount: knownFanCount)
+        await presetActions.restoreAutoForShutdown(fanIDs: fanIDs, knownFanCount: knownFanCount)
     }
 
     func quitAfterRestoringAuto() {
@@ -269,11 +271,19 @@ final class AppState: ObservableObject {
             await restoreAuto()
             return
         }
-        await presetActions.applyPreset(preset, knownFanCount: knownFanCount, temperatures: temperatures)
+        await presetActions.applyPreset(
+            preset,
+            fanIDs: fanIDs,
+            knownFanCount: knownFanCount,
+            temperatures: temperatures
+        )
     }
 
-    var maxRPM: Double { fanInfo[0]?.maxRPM ?? 7200 }
-    var minRPM: Double { fanInfo[0]?.minRPM ?? 1200 }
+    var fanIDs: [Int] { fanInfo.keys.sorted() }
+    var primaryFanID: Int { fanIDs.first ?? 0 }
+    var primaryFanInfo: FanInfo? { fanInfo[primaryFanID] }
+    var maxRPM: Double { fanInfo.values.map(\.maxRPM).min() ?? 7200 }
+    var minRPM: Double { fanInfo.values.map(\.minRPM).max() ?? 1200 }
     var knownFanCount: Int { max(fanInfo.values.map(\.fanCount).max() ?? 1, 1) }
     var presets: [Preset] { builtInPresets + customPresets }
     var builtInPresets: [Preset] { PresetFactory.defaults(maxRPM: Int(maxRPM), sensorKey: defaultSensorKey) }
@@ -285,7 +295,8 @@ final class AppState: ObservableObject {
         isManualMode || (activePreset?.isAuto == false)
     }
 
-    private func appendRPMHistory(_ rpm: Double) {
+    /// RPM history for the primary (first enumerated) fan.
+    private func appendPrimaryFanRPMHistory(_ rpm: Double) {
         rpmHistory.append(RPMHistorySample(date: Date(), rpm: rpm))
         if rpmHistory.count > RPMHistoryChartConfig.retainedSamples {
             rpmHistory.removeFirst(rpmHistory.count - RPMHistoryChartConfig.retainedSamples)

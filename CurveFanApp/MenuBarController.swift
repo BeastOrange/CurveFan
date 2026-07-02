@@ -69,7 +69,7 @@ final class StatusItemController: NSObject {
                             accessibilityDescription: "CurveFan")
         image?.isTemplate = true
         button.image = image
-        if state.showMenuBarRPM, let rpm = state.fanInfo[0]?.actualRPM {
+        if state.showMenuBarRPM, let rpm = state.primaryFanInfo?.actualRPM {
             button.title = "  \(formatRPM(rpm)) RPM"
             button.imagePosition = .imageLeading
         } else {

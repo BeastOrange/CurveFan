@@ -21,7 +21,7 @@ final class PresetActions {
             curveApplicator.clearCurve(fan: fan)
             state?.manualFanIDs.insert(fan)
             state?.isManualMode = true
-            if fan == 0 {
+            if fan == state?.primaryFanID {
                 state?.manualRPM = rpm
             }
             if let info = try? await controller.getFanInfo(fan) {
@@ -42,30 +42,36 @@ final class PresetActions {
         }
     }
 
-    func restoreAuto(knownFanCount: Int) async {
-        for fan in 0..<knownFanCount {
+    func restoreAuto(fanIDs: [Int], knownFanCount: Int) async {
+        for fan in FanSupport.resolvedFanIDs(fanIDs: fanIDs, knownFanCount: knownFanCount) {
             await restoreAuto(fan: fan)
         }
     }
 
-    func restoreAutoForShutdown(knownFanCount: Int) async {
+    func restoreAutoForShutdown(fanIDs: [Int], knownFanCount: Int) async {
         state?.isManualMode = false
         state?.manualFanIDs.removeAll()
         curveApplicator.clearAll()
         state?.activePreset = .auto
-        for fan in 0..<knownFanCount {
+        for fan in FanSupport.resolvedFanIDs(fanIDs: fanIDs, knownFanCount: knownFanCount) {
             await controller.restoreAutoLogging(fan)
         }
     }
 
-    func applyPreset(_ preset: Preset, knownFanCount: Int, temperatures: [TemperatureReading]) async {
-        guard let fallbackCurve = preset.fanToCurve[0] else { return }
-        let fallbackSensorKey = preset.fanToSensor[0] ?? fallbackCurve.sensorKey
+    func applyPreset(
+        _ preset: Preset,
+        fanIDs: [Int],
+        knownFanCount: Int,
+        temperatures: [TemperatureReading]
+    ) async {
+        guard let fallbackEntry = preset.fanToCurve.min(by: { $0.key < $1.key }) else { return }
+        let fallbackCurve = fallbackEntry.value
+        let fallbackSensorKey = preset.fanToSensor[fallbackEntry.key] ?? fallbackCurve.sensorKey
         guard !fallbackSensorKey.isEmpty else {
             state?.connectionStatus = .error("No readable temperature sensor for preset")
             return
         }
-        for fan in 0..<knownFanCount {
+        for fan in FanSupport.resolvedFanIDs(fanIDs: fanIDs, knownFanCount: knownFanCount) {
             let curve = preset.fanToCurve[fan] ?? fallbackCurve
             let sensorKey = preset.fanToSensor[fan] ?? curve.sensorKey
             guard !sensorKey.isEmpty else {

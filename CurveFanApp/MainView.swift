@@ -77,7 +77,7 @@ struct MainView: View {
 
     // MARK: - Helpers
 
-    private var fanInfo: FanInfo? { state.fanInfo[0] }
+    private var fanInfo: FanInfo? { state.primaryFanInfo }
 
     private var isConnected: Bool { state.connectionStatus.isConnected }
 
