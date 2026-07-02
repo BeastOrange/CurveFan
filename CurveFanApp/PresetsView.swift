@@ -4,7 +4,7 @@ import CurveFanCore
 
 struct PresetsView: View {
     @ObservedObject var state: AppState
-    @State private var selectedPresetID: PresetSelection = .builtIn("Balanced")
+    @State private var selectedPresetID: PresetSelection = .builtIn(BuiltInPresetID.balanced)
     @State private var editorMode: PresetEditorMode?
     @State private var pendingDelete: Preset?
     @State private var showingDeleteConfirmation = false
@@ -65,13 +65,13 @@ struct PresetsView: View {
 
     private var selectedPreset: Preset {
         switch selectedPresetID {
-        case .builtIn(let name):
-            return state.builtInPresets.first { $0.name == name } ??
-                state.builtInPresets.first { $0.name == "Balanced" } ??
+        case .builtIn(let id):
+            return state.builtInPresets.first { $0.id == id } ??
+                state.builtInPresets.first { $0.id == BuiltInPresetID.balanced } ??
                 .auto
         case .custom(let id):
             return state.customPresets.first { $0.id == id } ??
-                state.builtInPresets.first { $0.name == "Balanced" } ??
+                state.builtInPresets.first { $0.id == BuiltInPresetID.balanced } ??
                 .auto
         }
     }
@@ -97,7 +97,7 @@ struct PresetsView: View {
             do {
                 try await PresetViewModel.shared.delete(id: preset.id)
                 if selectedPresetID == .custom(preset.id) {
-                    selectedPresetID = .builtIn("Balanced")
+                    selectedPresetID = .builtIn(BuiltInPresetID.balanced)
                 }
             } catch {
                 errorMessage = error.localizedDescription
@@ -108,13 +108,13 @@ struct PresetsView: View {
     private func normalizeSelection() {
         if case .custom(let id) = selectedPresetID,
            !state.customPresets.contains(where: { $0.id == id }) {
-            selectedPresetID = .builtIn("Balanced")
+            selectedPresetID = .builtIn(BuiltInPresetID.balanced)
         }
     }
 }
 
 private enum PresetSelection: Hashable {
-    case builtIn(String)
+    case builtIn(UUID)
     case custom(UUID)
 
     var customID: UUID? {
@@ -161,12 +161,12 @@ private struct PresetLibraryGroup: View {
 
                 List(selection: $selectedPresetID) {
                     Section("Built-in") {
-                        ForEach(builtInPresets, id: \.name) { preset in
+                        ForEach(builtInPresets) { preset in
                             PresetLibraryRow(
                                 preset: preset,
-                                isActive: isActive(preset, selection: .builtIn(preset.name))
+                                isActive: isActive(preset, selection: .builtIn(preset.id))
                             )
-                            .tag(PresetSelection.builtIn(preset.name))
+                            .tag(PresetSelection.builtIn(preset.id))
                         }
                     }
 
@@ -198,7 +198,7 @@ private struct PresetLibraryGroup: View {
     private func isActive(_ preset: Preset, selection: PresetSelection) -> Bool {
         switch selection {
         case .builtIn:
-            return activePreset?.name == preset.name ||
+            return activePreset?.id == preset.id ||
                 (activePreset == nil && preset.isAuto)
         case .custom:
             return activePreset?.id == preset.id
@@ -552,7 +552,7 @@ private struct PresetEditorView: View {
     }
 
     private func makePreset() -> Preset {
-        let fanIDs = Array(0..<state.knownFanCount)
+        let fanIDs = FanSupport.resolvedFanIDs(fanIDs: state.fanIDs, knownFanCount: state.knownFanCount)
         let curveID = preset?.fanToCurve[0]?.id ?? UUID()
         let curve = FanCurve(id: curveID, name: trimmedName, points: sortedPoints, sensorKey: sensorKey)
         let fanToCurve = Dictionary(uniqueKeysWithValues: fanIDs.map { ($0, curve) })

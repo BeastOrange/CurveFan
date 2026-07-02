@@ -120,6 +120,34 @@ final class PresetTests: XCTestCase {
         XCTAssertNotEqual(a.id, b.id)
     }
 
+    func testBuiltInPresetIDsAreStableAcrossFactoryCalls() {
+        let first = PresetFactory.defaults(maxRPM: 6000, sensorKey: "Tp01")
+        let second = PresetFactory.defaults(maxRPM: 7200, sensorKey: "Tc0P")
+
+        XCTAssertEqual(first.map(\.id), second.map(\.id))
+        XCTAssertEqual(first[0].id, BuiltInPresetID.auto)
+        XCTAssertEqual(first[1].id, BuiltInPresetID.quiet)
+        XCTAssertEqual(first[2].id, BuiltInPresetID.balanced)
+        XCTAssertEqual(first[3].id, BuiltInPresetID.maxCool)
+    }
+
+    func testBuiltInCurveIDsAreStableAcrossFactoryCalls() {
+        let first = PresetFactory.defaults(maxRPM: 6000, sensorKey: "Tp01")
+        let second = PresetFactory.defaults(maxRPM: 7200, sensorKey: "Tc0P")
+
+        XCTAssertEqual(first[1].fanToCurve[0]?.id, BuiltInCurveID.quiet)
+        XCTAssertEqual(first[2].fanToCurve[0]?.id, BuiltInCurveID.balanced)
+        XCTAssertEqual(first[3].fanToCurve[0]?.id, BuiltInCurveID.maxCool)
+        XCTAssertEqual(first[1].fanToCurve[0]?.id, second[1].fanToCurve[0]?.id)
+    }
+
+    func testIsAutoUsesStableIDNotName() {
+        XCTAssertTrue(Preset.auto.isAuto)
+
+        let namedAuto = Preset(name: "Auto", fanToCurve: [:], fanToSensor: [:])
+        XCTAssertFalse(namedAuto.isAuto)
+    }
+
     private func makeTemporaryPresetDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CurveFanTests-\(UUID().uuidString)")

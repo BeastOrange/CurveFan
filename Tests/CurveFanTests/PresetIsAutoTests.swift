@@ -10,4 +10,9 @@ final class PresetIsAutoTests: XCTestCase {
         let preset = Preset(id: UUID(), name: "Quiet", fanToCurve: [:], fanToSensor: [:], createdAt: Date())
         XCTAssertFalse(preset.isAuto)
     }
+
+    func testCustomPresetNamedAutoIsNotAuto() {
+        let preset = Preset(name: "Auto", fanToCurve: [:], fanToSensor: [:])
+        XCTAssertFalse(preset.isAuto)
+    }
 }

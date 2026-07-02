@@ -172,9 +172,17 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
         self.createdAt = createdAt
     }
 
-    public var isAuto: Bool { name == "Auto" }
+    public var isAuto: Bool { id == BuiltInPresetID.auto }
 
-    public static let auto = Preset(name: "Auto", fanToCurve: [:], fanToSensor: [:])
+    public static let auto = Preset(
+        id: BuiltInPresetID.auto,
+        name: "Auto",
+        fanToCurve: [:],
+        fanToSensor: [:],
+        createdAt: builtInCreatedAt
+    )
+
+    private static let builtInCreatedAt = Date(timeIntervalSince1970: 0)
 
     private enum DefaultRPM {
         static let quietLow = 1200
@@ -189,13 +197,24 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
     }
 
     public static func quiet(maxRPM: Int, sensorKey: String) -> Preset {
-        let curve = FanCurve(name: "Quiet", points: [
-            CurvePoint(temperature: 20, rpm: DefaultRPM.quietLow),
-            CurvePoint(temperature: 45, rpm: DefaultRPM.quietLow),
-            CurvePoint(temperature: 70, rpm: DefaultRPM.quietMid),
-            CurvePoint(temperature: 100, rpm: maxRPM)
-        ], sensorKey: sensorKey)
-        return Preset(name: "Quiet", fanToCurve: [0: curve], fanToSensor: sensorKey.isEmpty ? [:] : [0: sensorKey])
+        let curve = FanCurve(
+            id: BuiltInCurveID.quiet,
+            name: "Quiet",
+            points: [
+                CurvePoint(temperature: 20, rpm: DefaultRPM.quietLow),
+                CurvePoint(temperature: 45, rpm: DefaultRPM.quietLow),
+                CurvePoint(temperature: 70, rpm: DefaultRPM.quietMid),
+                CurvePoint(temperature: 100, rpm: maxRPM)
+            ],
+            sensorKey: sensorKey
+        )
+        return Preset(
+            id: BuiltInPresetID.quiet,
+            name: "Quiet",
+            fanToCurve: [0: curve],
+            fanToSensor: sensorKey.isEmpty ? [:] : [0: sensorKey],
+            createdAt: builtInCreatedAt
+        )
     }
 
     public static func balanced(maxRPM: Int) -> Preset {
@@ -203,13 +222,24 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
     }
 
     public static func balanced(maxRPM: Int, sensorKey: String) -> Preset {
-        let curve = FanCurve(name: "Balanced", points: [
-            CurvePoint(temperature: 20, rpm: DefaultRPM.balancedLow),
-            CurvePoint(temperature: 50, rpm: DefaultRPM.balancedMid),
-            CurvePoint(temperature: 70, rpm: DefaultRPM.balancedHigh),
-            CurvePoint(temperature: 100, rpm: maxRPM)
-        ], sensorKey: sensorKey)
-        return Preset(name: "Balanced", fanToCurve: [0: curve], fanToSensor: sensorKey.isEmpty ? [:] : [0: sensorKey])
+        let curve = FanCurve(
+            id: BuiltInCurveID.balanced,
+            name: "Balanced",
+            points: [
+                CurvePoint(temperature: 20, rpm: DefaultRPM.balancedLow),
+                CurvePoint(temperature: 50, rpm: DefaultRPM.balancedMid),
+                CurvePoint(temperature: 70, rpm: DefaultRPM.balancedHigh),
+                CurvePoint(temperature: 100, rpm: maxRPM)
+            ],
+            sensorKey: sensorKey
+        )
+        return Preset(
+            id: BuiltInPresetID.balanced,
+            name: "Balanced",
+            fanToCurve: [0: curve],
+            fanToSensor: sensorKey.isEmpty ? [:] : [0: sensorKey],
+            createdAt: builtInCreatedAt
+        )
     }
 
     public static func maxCool(maxRPM: Int) -> Preset {
@@ -217,10 +247,21 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
     }
 
     public static func maxCool(maxRPM: Int, sensorKey: String) -> Preset {
-        let curve = FanCurve(name: "MaxCool", points: [
-            CurvePoint(temperature: 20, rpm: maxRPM / 2),
-            CurvePoint(temperature: 35, rpm: maxRPM)
-        ], sensorKey: sensorKey)
-        return Preset(name: "MaxCool", fanToCurve: [0: curve], fanToSensor: sensorKey.isEmpty ? [:] : [0: sensorKey])
+        let curve = FanCurve(
+            id: BuiltInCurveID.maxCool,
+            name: "MaxCool",
+            points: [
+                CurvePoint(temperature: 20, rpm: maxRPM / 2),
+                CurvePoint(temperature: 35, rpm: maxRPM)
+            ],
+            sensorKey: sensorKey
+        )
+        return Preset(
+            id: BuiltInPresetID.maxCool,
+            name: "MaxCool",
+            fanToCurve: [0: curve],
+            fanToSensor: sensorKey.isEmpty ? [:] : [0: sensorKey],
+            createdAt: builtInCreatedAt
+        )
     }
 }
