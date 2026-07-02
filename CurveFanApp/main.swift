@@ -134,6 +134,7 @@ final class AppState: ObservableObject {
     @Published var isManualMode = false
     @Published var manualFanIDs: Set<Int> = []
     @Published var manualRPM: Double = 0
+    @Published var manualRPMByFan: [Int: Double] = [:]
     @Published var pollingInterval: TimeInterval = 2.0
     @Published var useFahrenheit = false
     @Published var showMenuBarRPM = true
@@ -148,6 +149,8 @@ final class AppState: ObservableObject {
     private let curveApplicator = CurveApplicator()
     private lazy var presetActions = PresetActions(state: self, curveApplicator: curveApplicator)
     private var presetCancellable: AnyCancellable?
+    private var cachedBuiltInPresets: [Preset]?
+    private var cachedBuiltInKey: (maxRPM: Int, sensorKey: String)?
 
     init() {
         presetCancellable = PresetViewModel.shared.objectWillChange
@@ -241,6 +244,9 @@ final class AppState: ObservableObject {
                 if manualRPM == 0 {
                     manualRPM = primaryRPM
                 }
+                if manualRPMByFan[primaryFanID] == nil {
+                    manualRPMByFan[primaryFanID] = primaryRPM
+                }
             }
             await curveApplicator.applyActiveCurves(
                 temperatures: temperatures,
@@ -268,7 +274,7 @@ final class AppState: ObservableObject {
     }
     func restoreAuto(fan: Int) async {
         await presetActions.restoreAuto(fan: fan)
-        if fan == primaryFanID { activePreset = .auto }
+        syncActivePresetFromControlState()
     }
 
     func restoreAutoForShutdown() async {
@@ -304,13 +310,58 @@ final class AppState: ObservableObject {
     var minRPM: Double { fanInfo.values.map(\.minRPM).max() ?? 1200 }
     var knownFanCount: Int { max(fanInfo.values.map(\.fanCount).max() ?? 1, 1) }
     var presets: [Preset] { builtInPresets + customPresets }
-    var builtInPresets: [Preset] { PresetFactory.defaults(maxRPM: Int(maxRPM), sensorKey: defaultSensorKey) }
+    var builtInPresets: [Preset] {
+        let key = (Int(maxRPM), defaultSensorKey)
+        if let cachedBuiltInPresets, let cachedBuiltInKey, cachedBuiltInKey == key {
+            return cachedBuiltInPresets
+        }
+        let presets = PresetFactory.defaults(maxRPM: key.0, sensorKey: key.1)
+        cachedBuiltInPresets = presets
+        cachedBuiltInKey = key
+        if let active = activePreset,
+           let refreshed = presets.first(where: { $0.id == active.id }) {
+            activePreset = refreshed
+        }
+        return presets
+    }
     var customPresets: [Preset] { PresetViewModel.shared.presets }
     var defaultSensorKey: String {
         temperatures.first(where: { $0.group == .cpu })?.key ?? temperatures.first?.key ?? ""
     }
+    var hasActiveCurveControl: Bool { curveApplicator.hasActiveCurves }
+
+    func hasActiveCurveControl(for fan: Int) -> Bool {
+        curveApplicator.isCurveActive(for: fan)
+    }
+
+    func curve(for fan: Int) -> FanCurve? {
+        curveApplicator.activeCurve(for: fan) ?? activePreset?.curve(for: fan)
+    }
+
+    func manualRPM(for fan: Int) -> Double {
+        if let rpm = manualRPMByFan[fan] { return rpm }
+        if fan == primaryFanID, manualRPM > 0 { return manualRPM }
+        return fanInfo[fan]?.actualRPM ?? minRPM
+    }
+
+    func setManualRPMValue(_ rpm: Double, for fan: Int) {
+        manualRPMByFan[fan] = rpm
+        if fan == primaryFanID {
+            manualRPM = rpm
+        }
+    }
+
     var isCurveFanControlActive: Bool {
-        isManualMode || (activePreset?.isAuto == false)
+        isManualMode || curveApplicator.hasActiveCurves
+    }
+
+    private func syncActivePresetFromControlState() {
+        if ControlState.shouldUseAutoPreset(
+            hasActiveCurves: curveApplicator.hasActiveCurves,
+            manualFanIDs: manualFanIDs
+        ) {
+            activePreset = .auto
+        }
     }
 
     /// RPM history for the primary (first enumerated) fan.

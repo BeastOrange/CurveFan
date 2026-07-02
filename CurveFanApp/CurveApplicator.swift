@@ -29,6 +29,16 @@ final class CurveApplicator {
 
     var hasActiveCurves: Bool { !activeCurves.isEmpty }
 
+    var activeCurveFanIDs: Set<Int> { Set(activeCurves.keys) }
+
+    func isCurveActive(for fan: Int) -> Bool {
+        activeCurves[fan] != nil
+    }
+
+    func activeCurve(for fan: Int) -> FanCurve? {
+        activeCurves[fan]?.curve
+    }
+
     /// Drives any active preset curves from the temperatures and fan info already
     /// fetched this poll cycle, so curve control adds no extra SMC round trips.
     func applyActiveCurves(temperatures: [TemperatureReading], fanInfo: [Int: FanInfo], pollingInterval: TimeInterval) async {

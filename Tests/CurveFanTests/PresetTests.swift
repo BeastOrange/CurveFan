@@ -178,6 +178,36 @@ final class PresetTests: XCTestCase {
         XCTAssertEqual(preset.primarySensorKey, "sensor1")
     }
 
+    func testCurveForFanFallsBackToPrimaryCurve() {
+        let primary = FanCurve(
+            name: "Shared",
+            points: [
+                CurvePoint(temperature: 25, rpm: 1200),
+                CurvePoint(temperature: 85, rpm: 4800)
+            ],
+            sensorKey: "TC0P"
+        )
+        let preset = Preset(name: "Built-in style", fanToCurve: [0: primary], fanToSensor: [:])
+
+        XCTAssertEqual(preset.curve(for: 0)?.name, "Shared")
+        XCTAssertEqual(preset.curve(for: 1)?.name, "Shared")
+    }
+
+    func testSensorKeyForFanFallsBackToPrimarySensorKey() {
+        let curve = FanCurve(
+            name: "Shared",
+            points: [
+                CurvePoint(temperature: 25, rpm: 1200),
+                CurvePoint(temperature: 85, rpm: 4800)
+            ],
+            sensorKey: "TC0P"
+        )
+        let preset = Preset(name: "Built-in style", fanToCurve: [0: curve], fanToSensor: [0: "sensor0"])
+
+        XCTAssertEqual(preset.sensorKey(for: 0), "sensor0")
+        XCTAssertEqual(preset.sensorKey(for: 1), "sensor0")
+    }
+
     func testPrimarySensorFallsBackToCurveSensorKey() {
         let curve = FanCurve(
             name: "Fallback",

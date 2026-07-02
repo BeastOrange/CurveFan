@@ -190,6 +190,19 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
         return primaryCurve?.sensorKey ?? ""
     }
 
+    /// Curve for `fan`, falling back to the lowest keyed curve when absent.
+    public func curve(for fan: Int) -> FanCurve? {
+        if let curve = fanToCurve[fan] { return curve }
+        return primaryCurve
+    }
+
+    /// Sensor key for `fan`, matching preset apply fallback order.
+    public func sensorKey(for fan: Int) -> String {
+        if let key = fanToSensor[fan], !key.isEmpty { return key }
+        if let curve = fanToCurve[fan], !curve.sensorKey.isEmpty { return curve.sensorKey }
+        return primarySensorKey
+    }
+
     public static let auto = Preset(
         id: BuiltInPresetID.auto,
         name: "Auto",

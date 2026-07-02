@@ -73,10 +73,13 @@ struct FansView: View {
         Binding(
             get: {
                 guard let row = selectedRow else { return state.manualRPM }
-                let target = state.manualRPM == 0 ? row.info.actualRPM : state.manualRPM
+                let target = state.manualRPM(for: row.id)
                 return min(max(target, row.info.minRPM), row.info.maxRPM)
             },
-            set: { state.manualRPM = $0 }
+            set: { rpm in
+                guard let row = selectedRow else { return }
+                state.setManualRPMValue(rpm, for: row.id)
+            }
         )
     }
 
@@ -87,14 +90,16 @@ struct FansView: View {
 
     private var selectedCurve: FanCurve? {
         guard let fan = selectedRow?.id else { return nil }
-        return activeCurvePreset?.fanToCurve[fan]
+        return state.curve(for: fan)
     }
 
     private var isConnected: Bool { state.connectionStatus.isConnected }
 
     private func modeText(fan: Int, info: FanInfo) -> String {
         if state.manualFanIDs.contains(fan) { return "Manual" }
-        if fan == state.primaryFanID, let preset = activeCurvePreset { return "Curve - \(preset.name)" }
+        if state.hasActiveCurveControl(for: fan), let preset = activeCurvePreset {
+            return "Curve - \(preset.name)"
+        }
         switch info.mode {
         case .auto: return "System Auto"
         case .manual: return "Manual"

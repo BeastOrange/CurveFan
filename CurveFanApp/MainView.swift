@@ -33,7 +33,7 @@ struct MainView: View {
             ModeAndPresetSection(
                 controlState: controlState,
                 presets: curvePresets,
-                activePresetName: activePresetName,
+                activePresetID: activePresetID,
                 isConnected: isConnected,
                 onSystemAuto: { Task { await state.restoreAuto() } },
                 onSelectPreset: { preset in Task { await state.applyPreset(preset) } }
@@ -81,9 +81,16 @@ struct MainView: View {
 
     private var isConnected: Bool { state.connectionStatus.isConnected }
 
+    private var activePresetID: UUID? {
+        guard state.hasActiveCurveControl,
+              let preset = state.activePreset,
+              !preset.isAuto else { return nil }
+        return preset.id
+    }
+
     private var activePresetName: String? {
-        guard let preset = state.activePreset, !preset.isAuto else { return nil }
-        return preset.name
+        guard let id = activePresetID else { return nil }
+        return state.presets.first(where: { $0.id == id })?.name ?? state.activePreset?.name
     }
 
     private var curvePresets: [Preset] { state.presets.filter { !$0.isAuto } }
@@ -91,7 +98,7 @@ struct MainView: View {
     private var controlState: MenuControlState {
         guard isConnected else { return .offline }
         if state.isManualMode { return .manual }
-        if let activePresetName { return .curve(activePresetName) }
+        if state.hasActiveCurveControl, let activePresetName { return .curve(activePresetName) }
         if fanInfo?.mode == .manual { return .externalManual }
         return .system
     }

@@ -21,9 +21,7 @@ final class PresetActions {
             curveApplicator.clearCurve(fan: fan)
             state?.manualFanIDs.insert(fan)
             state?.isManualMode = true
-            if fan == state?.primaryFanID {
-                state?.manualRPM = rpm
-            }
+            state?.setManualRPMValue(rpm, for: fan)
             if let info = try? await controller.getFanInfo(fan) {
                 state?.fanInfo[fan] = info
             }
@@ -51,6 +49,7 @@ final class PresetActions {
     func restoreAutoForShutdown(fanIDs: [Int], knownFanCount: Int) async {
         state?.isManualMode = false
         state?.manualFanIDs.removeAll()
+        state?.manualRPMByFan.removeAll()
         curveApplicator.clearAll()
         state?.activePreset = .auto
         for fan in FanSupport.resolvedFanIDs(fanIDs: fanIDs, knownFanCount: knownFanCount) {
@@ -64,16 +63,15 @@ final class PresetActions {
         knownFanCount: Int,
         temperatures: [TemperatureReading]
     ) async {
-        guard let fallbackEntry = preset.fanToCurve.min(by: { $0.key < $1.key }) else { return }
-        let fallbackCurve = fallbackEntry.value
-        let fallbackSensorKey = preset.fanToSensor[fallbackEntry.key] ?? fallbackCurve.sensorKey
+        guard preset.primaryCurve != nil else { return }
+        let fallbackSensorKey = preset.primarySensorKey
         guard !fallbackSensorKey.isEmpty else {
             state?.connectionStatus = .error("No readable temperature sensor for preset")
             return
         }
         for fan in FanSupport.resolvedFanIDs(fanIDs: fanIDs, knownFanCount: knownFanCount) {
-            let curve = preset.fanToCurve[fan] ?? fallbackCurve
-            let sensorKey = preset.fanToSensor[fan] ?? curve.sensorKey
+            guard let curve = preset.curve(for: fan) else { continue }
+            let sensorKey = preset.sensorKey(for: fan)
             guard !sensorKey.isEmpty else {
                 state?.connectionStatus = .error("No readable temperature sensor for preset")
                 return

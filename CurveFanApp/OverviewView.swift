@@ -67,7 +67,7 @@ struct OverviewView: View {
     private var controlSummary: String {
         let fanLabel = fanInfo.map { "\($0.fanCount) fan\($0.fanCount == 1 ? "" : "s")" } ?? "fan data pending"
         if state.isManualMode { return "Manual override - \(fanLabel)" }
-        if let active = state.activePreset, !active.isAuto {
+        if state.hasActiveCurveControl, let active = state.activePreset, !active.isAuto {
             return "Curve - \(active.name) - \(fanLabel)"
         }
         return "System Auto - \(fanLabel)"
@@ -180,7 +180,7 @@ struct FanControlsGroup: View {
                         ForEach(state.presets.filter { !$0.isAuto }) { preset in
                             PresetButton(
                                 preset: preset,
-                                isSelected: selectedPreset?.name == preset.name,
+                                isSelected: selectedPreset?.id == preset.id,
                                 maxRPM: state.maxRPM,
                                 action: { Task { await state.applyPreset(preset) } }
                             )
@@ -203,7 +203,7 @@ struct FanControlsGroup: View {
         Binding(
             get: {
                 if state.isManualMode { return .manual }
-                if !(state.activePreset?.isAuto ?? false) { return .curve }
+                if state.hasActiveCurveControl { return .curve }
                 return .system
             },
             set: { mode in

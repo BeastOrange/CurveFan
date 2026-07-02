@@ -13,4 +13,16 @@ final class FanSupportTests: XCTestCase {
     func testResolvedFanIDsFallsBackToPrimaryWhenCountUnknown() {
         XCTAssertEqual(FanSupport.resolvedFanIDs(fanIDs: [], knownFanCount: 0), [0])
     }
+
+    func testShouldUseAutoPresetWhenNoCurvesOrManualFans() {
+        XCTAssertTrue(ControlState.shouldUseAutoPreset(hasActiveCurves: false, manualFanIDs: []))
+    }
+
+    func testShouldNotUseAutoPresetWhenCurvesRemain() {
+        XCTAssertFalse(ControlState.shouldUseAutoPreset(hasActiveCurves: true, manualFanIDs: []))
+    }
+
+    func testShouldNotUseAutoPresetWhenManualFansRemain() {
+        XCTAssertFalse(ControlState.shouldUseAutoPreset(hasActiveCurves: false, manualFanIDs: [1]))
+    }
 }

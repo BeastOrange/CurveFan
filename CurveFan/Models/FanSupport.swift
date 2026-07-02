@@ -8,3 +8,10 @@ public enum FanSupport {
         return Array(0..<knownFanCount)
     }
 }
+
+public enum ControlState {
+    /// True when no fan is under curve or manual CurveFan control.
+    public static func shouldUseAutoPreset(hasActiveCurves: Bool, manualFanIDs: Set<Int>) -> Bool {
+        !hasActiveCurves && manualFanIDs.isEmpty
+    }
+}

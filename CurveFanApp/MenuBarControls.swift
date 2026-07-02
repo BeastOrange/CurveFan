@@ -5,7 +5,7 @@ import CurveFanCore
 struct ModeAndPresetSection: View {
     let controlState: MenuControlState
     let presets: [Preset]
-    let activePresetName: String?
+    let activePresetID: UUID?
     let isConnected: Bool
     let onSystemAuto: () -> Void
     let onSelectPreset: (Preset) -> Void
@@ -33,7 +33,7 @@ struct ModeAndPresetSection: View {
                                 .padding(.vertical, 7)
                         }
                         .buttonStyle(.bordered)
-                        .tint(activePresetName == preset.name ? .accentColor : .secondary)
+                        .tint(activePresetID == preset.id ? .accentColor : .secondary)
                         .disabled(!isConnected)
                     }
                 }
