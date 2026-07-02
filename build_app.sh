@@ -41,6 +41,12 @@ for script in setup.sh uninstall.sh; do
     chmod 755 "$APP_DIR/Contents/Resources/$script"
 done
 
+if [ ! -f "com.curvefan.helper.plist" ]; then
+    echo "error: cannot find required LaunchDaemon template com.curvefan.helper.plist" >&2
+    exit 1
+fi
+cp "com.curvefan.helper.plist" "$APP_DIR/Contents/Resources/com.curvefan.helper.plist"
+
 if [ -f "$ICON_SOURCE" ]; then
     rm -rf "$ICONSET_DIR"
     mkdir -p "$ICONSET_DIR"
