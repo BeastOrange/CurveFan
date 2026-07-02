@@ -11,6 +11,7 @@ DerivedData/
 *.bak
 .swiftpm/
 .sisyphus/
+.omo/
 local-docs/
 *.dmg
 build_dmg.sh
