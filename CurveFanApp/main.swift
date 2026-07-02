@@ -187,6 +187,24 @@ final class AppState: ObservableObject {
             }
         }
 
+        if HelperInstaller.hasInstallArtifacts {
+            guard HelperInstaller.installIfNeeded(force: true) else {
+                connectionStatus = .error("Installed helper could not be repaired.")
+                return
+            }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            for attempt in 1...5 {
+                if await ipc.ping() {
+                    connectionStatus = .connected
+                    startPolling()
+                    return
+                }
+                if attempt < 5 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+            }
+        }
+
         connectionStatus = .disconnected
     }
 

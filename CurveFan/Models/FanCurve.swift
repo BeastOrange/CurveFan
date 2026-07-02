@@ -174,6 +174,22 @@ public struct Preset: Codable, Identifiable, Equatable, Sendable {
 
     public var isAuto: Bool { id == BuiltInPresetID.auto }
 
+    public var primaryFanID: Int? {
+        fanToCurve.keys.min() ?? fanToSensor.keys.min()
+    }
+
+    public var primaryCurve: FanCurve? {
+        guard let primaryFanID else { return nil }
+        return fanToCurve[primaryFanID]
+    }
+
+    public var primarySensorKey: String {
+        if let primaryFanID, let sensorKey = fanToSensor[primaryFanID], !sensorKey.isEmpty {
+            return sensorKey
+        }
+        return primaryCurve?.sensorKey ?? ""
+    }
+
     public static let auto = Preset(
         id: BuiltInPresetID.auto,
         name: "Auto",

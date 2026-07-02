@@ -7,10 +7,17 @@ import Foundation
 enum HelperInstaller {
 
     private static let helperDst = "/Library/PrivilegedHelperTools/curvefan-helper"
+    private static let launchDaemonPlist = "/Library/LaunchDaemons/com.curvefan.helper.plist"
 
     /// Returns true if the helper binary is already installed.
     static var isInstalled: Bool {
         FileManager.default.fileExists(atPath: helperDst)
+    }
+
+    /// Returns true if the helper install artifacts exist on disk.
+    static var hasInstallArtifacts: Bool {
+        FileManager.default.fileExists(atPath: helperDst)
+            || FileManager.default.fileExists(atPath: launchDaemonPlist)
     }
 
     /// Shows a permission dialog and installs the helper if needed.
@@ -36,7 +43,8 @@ enum HelperInstaller {
             return false
         }
 
-        let appleScript = "do shell script \"bash '\(setupScript)' --helper-only\" with administrator privileges"
+        let command = "bash \(shellQuoted(setupScript)) --helper-only"
+        let appleScript = "do shell script \(appleScriptStringLiteral(command)) with administrator privileges"
         var errDict: NSDictionary?
         NSAppleScript(source: appleScript)?.executeAndReturnError(&errDict)
 
@@ -52,6 +60,17 @@ enum HelperInstaller {
 
     private static func bundledSetupScriptPath() -> String? {
         Bundle.main.path(forResource: "setup", ofType: "sh")
+    }
+
+    private static func shellQuoted(_ value: String) -> String {
+        "'\(value.replacingOccurrences(of: "'", with: "'\\''"))'"
+    }
+
+    private static func appleScriptStringLiteral(_ value: String) -> String {
+        let escaped = value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\""
     }
 
     private static func showError(_ message: String) {

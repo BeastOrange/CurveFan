@@ -148,6 +148,51 @@ final class PresetTests: XCTestCase {
         XCTAssertFalse(namedAuto.isAuto)
     }
 
+    func testPrimaryCurveAndSensorUseLowestFanID() {
+        let fanOneCurve = FanCurve(
+            id: UUID(uuidString: "11111111-1111-4111-8111-111111111111")!,
+            name: "Fan1",
+            points: [
+                CurvePoint(temperature: 30, rpm: 1500),
+                CurvePoint(temperature: 90, rpm: 5000)
+            ],
+            sensorKey: "TC1P"
+        )
+        let fanThreeCurve = FanCurve(
+            id: UUID(uuidString: "33333333-3333-4333-8333-333333333333")!,
+            name: "Fan3",
+            points: [
+                CurvePoint(temperature: 35, rpm: 1600),
+                CurvePoint(temperature: 95, rpm: 5200)
+            ],
+            sensorKey: "TC3P"
+        )
+        let preset = Preset(
+            name: "Sparse Fans",
+            fanToCurve: [3: fanThreeCurve, 1: fanOneCurve],
+            fanToSensor: [3: "sensor3", 1: "sensor1"]
+        )
+
+        XCTAssertEqual(preset.primaryFanID, 1)
+        XCTAssertEqual(preset.primaryCurve?.id, fanOneCurve.id)
+        XCTAssertEqual(preset.primarySensorKey, "sensor1")
+    }
+
+    func testPrimarySensorFallsBackToCurveSensorKey() {
+        let curve = FanCurve(
+            name: "Fallback",
+            points: [
+                CurvePoint(temperature: 25, rpm: 1200),
+                CurvePoint(temperature: 85, rpm: 4800)
+            ],
+            sensorKey: "TC0P"
+        )
+        let preset = Preset(name: "Fallback", fanToCurve: [2: curve], fanToSensor: [:])
+
+        XCTAssertEqual(preset.primaryFanID, 2)
+        XCTAssertEqual(preset.primarySensorKey, "TC0P")
+    }
+
     private func makeTemporaryPresetDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CurveFanTests-\(UUID().uuidString)")

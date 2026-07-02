@@ -95,7 +95,7 @@ struct PresetButton: View {
     }
 
     private var presetRPMText: String {
-        guard let curve = preset.fanToCurve[0], let first = curve.points.first, let last = curve.points.last else {
+        guard let curve = preset.primaryCurve, let first = curve.points.first, let last = curve.points.last else {
             return "System"
         }
         let low = first.rpm == 0 ? Int(maxRPM * 0.25) : first.rpm

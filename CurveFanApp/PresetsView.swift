@@ -247,7 +247,7 @@ private struct PresetLibraryRow: View {
     }
 
     private var rangeText: String {
-        guard let curve = preset.fanToCurve[0], !curve.points.isEmpty else {
+        guard let curve = preset.primaryCurve, !curve.points.isEmpty else {
             return "System Auto"
         }
         let rpms = curve.points.map(\.rpm).filter { $0 > 0 }
@@ -275,7 +275,7 @@ private struct PresetDetailGroup: View {
                     ("Range", rangeText)
                 ])
 
-                CurvePreviewGroup(curve: preset.fanToCurve[0], minRPM: state.minRPM, maxRPM: state.maxRPM)
+                CurvePreviewGroup(curve: preset.primaryCurve, minRPM: state.minRPM, maxRPM: state.maxRPM)
 
                 NativeMetricTable(rows: [
                     ("Temperature units", state.useFahrenheit ? "Fahrenheit" : "Celsius"),
@@ -338,7 +338,7 @@ private struct PresetDetailGroup: View {
     }
 
     private var rangeText: String {
-        guard let curve = preset.fanToCurve[0], !curve.points.isEmpty else { return "System" }
+        guard let curve = preset.primaryCurve, !curve.points.isEmpty else { return "System" }
         let rpms = curve.points.map(\.rpm).filter { $0 > 0 }
         guard let min = rpms.min(), let max = rpms.max() else { return "System" }
         return "\(formatRPM(Double(min)))-\(formatRPM(Double(max)))"
@@ -353,8 +353,7 @@ private struct PresetDetailGroup: View {
     }
 
     private var hasSensor: Bool {
-        guard let curve = preset.fanToCurve[0] else { return false }
-        return !(preset.fanToSensor[0] ?? curve.sensorKey).isEmpty
+        !preset.primarySensorKey.isEmpty
     }
 }
 
@@ -377,10 +376,10 @@ private struct PresetEditorView: View {
         self.preset = preset
         self.onSave = onSave
         _name = State(initialValue: preset?.name ?? "")
-        _sensorKey = State(initialValue: preset?.fanToSensor[0] ?? preset?.fanToCurve[0]?.sensorKey ?? state.defaultSensorKey)
-        let initialStart = preset?.fanToCurve[0]?.points.first?.temperature ?? 20
+        _sensorKey = State(initialValue: preset?.primarySensorKey ?? state.defaultSensorKey)
+        let initialStart = preset?.primaryCurve?.points.first?.temperature ?? 20
         _startTemperature = State(initialValue: Self.clampedStartTemperature(initialStart))
-        _points = State(initialValue: preset?.fanToCurve[0]?.points ?? [
+        _points = State(initialValue: preset?.primaryCurve?.points ?? [
             CurvePoint(temperature: 20, rpm: Int(state.minRPM)),
             CurvePoint(temperature: 100, rpm: Int(state.maxRPM))
         ])
@@ -553,7 +552,7 @@ private struct PresetEditorView: View {
 
     private func makePreset() -> Preset {
         let fanIDs = FanSupport.resolvedFanIDs(fanIDs: state.fanIDs, knownFanCount: state.knownFanCount)
-        let curveID = preset?.fanToCurve[0]?.id ?? UUID()
+        let curveID = preset?.primaryCurve?.id ?? UUID()
         let curve = FanCurve(id: curveID, name: trimmedName, points: sortedPoints, sensorKey: sensorKey)
         let fanToCurve = Dictionary(uniqueKeysWithValues: fanIDs.map { ($0, curve) })
         let fanToSensor = Dictionary(uniqueKeysWithValues: fanIDs.map { ($0, sensorKey) })
