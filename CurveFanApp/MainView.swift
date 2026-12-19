@@ -90,6 +90,7 @@ struct MainView: View {
 
     private var controlState: MenuControlState {
         guard isConnected else { return .offline }
+        if let pid = state.pidLabel { return .curve(pid) }
         if state.isManualMode { return .manual }
         if let activePresetName { return .curve(activePresetName) }
         if fanInfo?.mode == .manual { return .externalManual }

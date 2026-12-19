@@ -43,7 +43,7 @@ Because both executables depend on CurveFanCore, the wire types and framing logi
 
 `ChipGen.current()` detects the SoC from `machdep.cpu.brand_string`. Fan-mode control differs by generation and several code paths branch on it — when adding hardware support, check all of these:
 - Fan-mode SMC key casing: `F%dMd` (M1–M4) vs `F%dmd` (M5). See `SMCKeyDB.writableFanModeKey` and the helper's `modeKey(for:)`, which probes both.
-- Unlock sequence (helper `unlockFanControl`): M5 sets manual mode directly; M1–M4 first write the `Ftst` diagnostic-unlock key, poll until mode leaves `system`, then set manual. `restoreFanControl` mirrors this (clears `Ftst` on non-M5).
+- Unlock sequence (helper `unlockFanControl`): M5 — and any SMC firmware without an `Ftst` key (e.g. Mac mini M4 on macOS 27) — sets manual mode directly; otherwise M1–M4 first write the `Ftst` diagnostic-unlock key, poll until mode leaves `system`, then set manual. `restoreFanControl` mirrors this (clears `Ftst` only where it exists).
 - Temperature key sets differ sharply per generation (M1/M2, M3, M4/M5) — see the three private arrays in `SMCKeyDB`.
 
 ## Safety-critical: restoring auto fan control
@@ -52,6 +52,7 @@ Manual fan control is a thermal risk, so the code restores macOS auto control ag
 - App quit / `willTerminate` → `AppState.restoreAutoForShutdown()` stops curve control and restores **all** fans.
 - Selecting the **Auto** preset or `System Auto` → `restoreAuto(fan:)`.
 - Helper `SIGTERM`/`SIGINT` → `cleanup()` restores all fans before exit (defense in depth if the app dies).
+- PID mode (`PIDController` in Core, driven by `CurveApplicator.applyActivePIDs`) is cleared by every path that clears curves; it forces max RPM at ≥95 °C.
 - `FanController.observeWakeEvents()` re-applies manual RPM after system wake (the SMC resets to auto on sleep).
 
 ## Helper security model

@@ -34,6 +34,8 @@ struct FansView: View {
                     .frame(minWidth: 260, maxWidth: 340)
                 }
 
+                PIDControlGroup(state: state, isConnected: isConnected && !rows.isEmpty)
+
                 CurveSummaryGroup(
                     preset: activeCurvePreset,
                     curve: selectedCurve,
@@ -93,6 +95,7 @@ struct FansView: View {
     private var isConnected: Bool { state.connectionStatus.isConnected }
 
     private func modeText(fan: Int, info: FanInfo) -> String {
+        if state.pidFanIDs.contains(fan), let pid = state.pidLabel { return pid }
         if state.manualFanIDs.contains(fan) { return "Manual" }
         if fan == 0, let preset = activeCurvePreset { return "Curve - \(preset.name)" }
         switch info.mode {

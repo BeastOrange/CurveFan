@@ -66,6 +66,7 @@ struct OverviewView: View {
 
     private var controlSummary: String {
         let fanLabel = fanInfo.map { "\($0.fanCount) fan\($0.fanCount == 1 ? "" : "s")" } ?? "fan data pending"
+        if let pid = state.pidLabel { return "Temperature target - \(pid) - \(fanLabel)" }
         if state.isManualMode { return "Manual override - \(fanLabel)" }
         if let name = state.activePreset?.name, !(state.activePreset?.isAuto ?? false) {
             return "Curve - \(name) - \(fanLabel)"

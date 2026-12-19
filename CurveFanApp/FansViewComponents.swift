@@ -103,6 +103,7 @@ private struct FanInventoryRow: View {
 
     private var modeIcon: String {
         row.modeText.hasPrefix("Curve") ? "point.topleft.down.curvedto.point.bottomright.up" :
+            row.modeText.hasPrefix("PID") ? "thermometer.medium" :
             row.modeText == "Manual" ? "hand.raised" : "checkmark.circle"
     }
 }
@@ -186,7 +187,7 @@ struct FanStatusGroup: View {
                 Text(selectedRow.map { hardwareModeText($0.info.mode) } ?? "--")
             }
             LabeledContent("Temperature sensor") {
-                Text(state.defaultSensorKey.isEmpty ? "Pending" : state.defaultSensorKey)
+                Text(state.sensorDisplayName(state.defaultSensorKey))
             }
             LabeledContent("Last refresh") {
                 Text(lastRefreshText).monospacedDigit()
@@ -260,5 +261,111 @@ private struct CurvePointStrip: View {
         guard rpm > 0 else { return 34 }
         let ratio = (Double(rpm) - minRPM) / max(maxRPM - minRPM, 1)
         return 34 + CGFloat(min(max(ratio, 0), 1)) * 78
+    }
+}
+
+/// Temperature-target (PID) control card.
+struct PIDControlGroup: View {
+    @ObservedObject var state: AppState
+    let isConnected: Bool
+    @State private var showAdvanced = false
+
+    private var isActive: Bool { !state.pidFanIDs.isEmpty }
+
+    var body: some View {
+        CardView(title: "Temperature Target (PID)", systemImage: "thermometer.medium") {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Fan speed is adjusted continuously to hold the chosen temperature. Above \(Int(PIDController.emergencyTemperature))°C the fan goes to maximum.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                Form {
+                    Picker("Sensor", selection: $state.pidSettings.sensorKey) {
+                        Text(SensorSelection.hottestName).tag(SensorSelection.hottestKey)
+                        ForEach(state.temperatures, id: \.key) { sensor in
+                            Text("\(sensor.name) (\(sensor.key))").tag(sensor.key)
+                        }
+                    }
+
+                    LabeledContent("Target") {
+                        Text("\(Int(state.pidSettings.targetTemperature))°C")
+                            .font(.title3.weight(.semibold))
+                            .monospacedDigit()
+                    }
+
+                    LabeledContent("Measured") {
+                        Text(measuredText).monospacedDigit()
+                    }
+
+                    LabeledContent("Status") {
+                        Label(isActive ? "Active" : "Inactive", systemImage: "circle.fill")
+                            .foregroundStyle(isActive ? .green : .secondary)
+                    }
+                }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .frame(height: 200)
+
+                Slider(value: $state.pidSettings.targetTemperature, in: PIDSettings.targetRange, step: 1)
+
+                HStack {
+                    Text("\(Int(PIDSettings.targetRange.lowerBound))°C")
+                    Spacer()
+                    Text("\(Int(PIDSettings.targetRange.upperBound))°C")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+                DisclosureGroup("Advanced tuning", isExpanded: $showAdvanced) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        gainRow("Kp (RPM per °C)", value: $state.pidSettings.kp, range: 0...1000, step: 10)
+                        gainRow("Ki (RPM per °C·s)", value: $state.pidSettings.ki, range: 0...100, step: 1)
+                        gainRow("Kd (RPM per °C/s)", value: $state.pidSettings.kd, range: 0...1000, step: 10)
+                        HStack {
+                            Text("Higher Kp reacts harder; Ki removes the steady offset; Kd damps fast spikes (noisy).")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Reset defaults") {
+                                let sensor = state.pidSettings.sensorKey
+                                let target = state.pidSettings.targetTemperature
+                                state.pidSettings = PIDSettings(targetTemperature: target, sensorKey: sensor)
+                            }
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+
+                HStack {
+                    Spacer()
+                    Button("Restore System Auto") {
+                        Task { await state.restoreAuto() }
+                    }
+                    .disabled(!isActive)
+                    Button(isActive ? "PID Running" : "Start PID") {
+                        Task { await state.startPID() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isActive)
+                }
+                .disabled(!isConnected)
+            }
+        }
+    }
+
+    private var measuredText: String {
+        guard let temp = state.pidTemperature else { return "--" }
+        let name = state.sensorDisplayName(state.pidSettings.sensorKey)
+        return String(format: "%.1f°C", temp) + " – " + name
+    }
+
+    private func gainRow(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double) -> some View {
+        Stepper(value: value, in: range, step: step) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(String(format: "%.0f", value.wrappedValue)).monospacedDigit()
+            }
+        }
     }
 }

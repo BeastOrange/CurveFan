@@ -8,6 +8,14 @@ public struct TemperatureReading: Identifiable, Sendable {
     public let group: SensorGroup
     public let value: Double
     public let timestamp: Date
+
+    public init(key: String, name: String, group: SensorGroup, value: Double, timestamp: Date = Date()) {
+        self.key = key
+        self.name = name
+        self.group = group
+        self.value = value
+        self.timestamp = timestamp
+    }
 }
 
 public actor TemperatureReader {

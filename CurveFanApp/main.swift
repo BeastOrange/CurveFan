@@ -134,6 +134,18 @@ final class AppState: ObservableObject {
     @Published var isManualMode = false
     @Published var manualFanIDs: Set<Int> = []
     @Published var manualRPM: Double = 0
+    /// Fans currently driven by the PID (temperature target) controller.
+    @Published var pidFanIDs: Set<Int> = []
+    /// Persisted PID settings; edits apply live to running controllers.
+    @Published var pidSettings: PIDSettings = AppState.loadPIDSettings() {
+        didSet {
+            guard pidSettings != oldValue else { return }
+            if let data = try? JSONEncoder().encode(pidSettings) {
+                UserDefaults.standard.set(data, forKey: Self.pidSettingsDefaultsKey)
+            }
+            curveApplicator.updatePIDSettings(pidSettings)
+        }
+    }
     @Published var pollingInterval: TimeInterval = 2.0
     @Published var useFahrenheit = false
     @Published var showMenuBarRPM = true
@@ -263,6 +275,35 @@ final class AppState: ObservableObject {
         }
     }
 
+    private static let pidSettingsDefaultsKey = "pidSettings"
+
+    private static func loadPIDSettings() -> PIDSettings {
+        guard let data = UserDefaults.standard.data(forKey: pidSettingsDefaultsKey),
+              let settings = try? JSONDecoder().decode(PIDSettings.self, from: data) else {
+            return .default
+        }
+        return settings
+    }
+
+    /// Hold `pidSettings.targetTemperature` on all fans.
+    func startPID() async {
+        activePreset = nil
+        await presetActions.startPID(settings: pidSettings, fans: Array(0..<knownFanCount))
+    }
+
+    /// Short label for status UIs when PID control is running.
+    var pidLabel: String? {
+        pidFanIDs.isEmpty ? nil : "PID \(Int(pidSettings.targetTemperature))°C"
+    }
+
+    var pidTemperature: Double? {
+        SensorSelection.temperature(for: pidSettings.sensorKey, in: temperatures)
+    }
+
+    func sensorDisplayName(_ key: String) -> String {
+        SensorSelection.displayName(for: key, in: temperatures)
+    }
+
     func applyPreset(_ preset: Preset) async {
         activePreset = preset
         if preset.isAuto {
@@ -278,11 +319,12 @@ final class AppState: ObservableObject {
     var presets: [Preset] { builtInPresets + customPresets }
     var builtInPresets: [Preset] { PresetFactory.defaults(maxRPM: Int(maxRPM), sensorKey: defaultSensorKey) }
     var customPresets: [Preset] { PresetViewModel.shared.presets }
+    /// Control follows the hottest CPU/GPU/memory sensor by default.
     var defaultSensorKey: String {
-        temperatures.first(where: { $0.group == .cpu })?.key ?? temperatures.first?.key ?? ""
+        temperatures.isEmpty ? "" : SensorSelection.hottestKey
     }
     var isCurveFanControlActive: Bool {
-        isManualMode || (activePreset?.isAuto == false)
+        isManualMode || !pidFanIDs.isEmpty || (activePreset?.isAuto == false)
     }
 
     private func appendRPMHistory(_ rpm: Double) {
