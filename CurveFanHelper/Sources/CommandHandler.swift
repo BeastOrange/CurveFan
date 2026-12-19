@@ -124,8 +124,10 @@ struct CommandHandler: Sendable {
     private func unlockFanControl(fan: Int) async throws {
         try await validateFanIndex(fan)
         if fakeSMC { return }
-        let chip = ChipGen.current() ?? .m5Gen
-        if chip == .m5Gen {
+        // Newer SMC firmware (M5, and M4 on recent macOS such as Mac mini M4 on
+        // macOS 27) has no `Ftst` diagnostic-unlock key: the mode key is
+        // written directly. Use the Ftst sequence only where the key exists.
+        guard await hasFtstUnlock() else {
             try await setFanMode(fan: fan, mode: FanMode.manual.rawValue)
             return
         }
@@ -146,7 +148,7 @@ struct CommandHandler: Sendable {
             return
         }
         try await setFanMode(fan: fan, mode: FanMode.auto.rawValue)
-        if ChipGen.current() != .m5Gen {
+        if await hasFtstUnlock() {
             try await smc.writeData("Ftst", bytes: SMCDecoder.shared.encode(0, as: .ui8))
         }
     }
@@ -198,6 +200,13 @@ struct CommandHandler: Sendable {
         guard bytes.allSatisfy({ $0 >= 0x20 && $0 <= 0x7E }) else {
             throw SMCError.invalidData("SMC keys must be printable ASCII")
         }
+    }
+
+    /// True only when the chip generation uses the Ftst unlock AND the key
+    /// actually exists in this SMC firmware.
+    private func hasFtstUnlock() async -> Bool {
+        if ChipGen.current() == .m5Gen { return false }
+        return (try? await smc.keyInfo("Ftst")) != nil
     }
 
     private func modeKey(for fan: Int) async throws -> String {
