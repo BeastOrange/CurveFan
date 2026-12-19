@@ -42,6 +42,13 @@ public actor IPCClient {
         }
     }
 
+    /// Helper revision reported by `ping` (0 for helpers that predate it),
+    /// or nil if the helper did not answer.
+    public func pingRevision() async -> Int? {
+        guard let resp = try? await send(.ping), resp.success else { return nil }
+        return resp.value.map { Int($0) } ?? 0
+    }
+
     public func legacyPing() async -> Bool {
         do {
             let resp = try await sendLegacy(.ping)

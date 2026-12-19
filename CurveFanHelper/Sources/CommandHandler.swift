@@ -9,10 +9,16 @@ import os
 struct CommandHandler: Sendable {
     let smc: SMCService
     let fakeSMC: Bool
+    let watchdog: FanWatchdog
+
+    /// Upper bound on keys per batch read (the app asks for ~40); prevents a
+    /// single request from monopolising the SMC.
+    static let maxBatchKeys = 128
 
     /// Decodes an IPCCommand into the corresponding IPCResponse.
     /// Never throws; SMC errors are surfaced as failure responses.
     func respond(to command: IPCCommand) async -> IPCResponse {
+        await watchdog.heartbeat()
         do {
             switch command {
             case .readKey(let key):
@@ -22,6 +28,9 @@ struct CommandHandler: Sendable {
                 let payload = try await readKeyData(key)
                 return IPCResponse(success: true, value: nil, data: payload.bytes, dataType: payload.dataType, error: nil)
             case .readKeysData(let keys):
+                guard keys.count <= Self.maxBatchKeys else {
+                    throw SMCError.invalidData("too many keys in batch (max \(Self.maxBatchKeys))")
+                }
                 var batch: [String: SMCKeyData] = [:]
                 for key in keys {
                     guard let payload = try? await readKeyData(key) else { continue }
@@ -30,25 +39,46 @@ struct CommandHandler: Sendable {
                 return IPCResponse(success: true, value: nil, batch: batch, error: nil)
             case .writeFanRPM(let fan, let rpm):
                 try await writeFanRPM(fan: fan, rpm: rpm)
+                await watchdog.markManual(fan)
                 return IPCResponse(success: true, value: nil, error: nil)
             case .setFanMode(let fan, let mode):
                 try await setFanMode(fan: fan, mode: mode)
+                if mode == FanMode.manual.rawValue {
+                    await watchdog.markManual(fan)
+                } else {
+                    await watchdog.markAuto(fan)
+                }
                 return IPCResponse(success: true, value: nil, error: nil)
             case .unlockFanControl(let fan):
                 try await unlockFanControl(fan: fan)
+                await watchdog.markManual(fan)
                 return IPCResponse(success: true, value: nil, error: nil)
             case .restoreFanControl(let fan):
                 try await restoreFanControl(fan: fan)
+                await watchdog.markAuto(fan)
                 return IPCResponse(success: true, value: nil, error: nil)
             case .getFanInfo(let fan):
                 let info = try await getFanInfo(fan: fan)
                 return IPCResponse(success: true, value: nil, fanInfo: info, error: nil)
             case .ping:
-                return IPCResponse(success: true, value: nil, error: nil)
+                return IPCResponse(success: true, value: Double(IPCSerializer.helperRevision), error: nil)
             }
         } catch {
             os_log(.error, "command failed: %{public}@", error.localizedDescription)
             return IPCResponse(success: false, value: nil, error: error.localizedDescription)
+        }
+    }
+
+    /// Watchdog path: restores the given fans to auto without closing the SMC
+    /// connection, so the helper keeps serving the app afterwards.
+    func restoreFansForWatchdog(_ fans: [Int]) async {
+        if fakeSMC { return }
+        for fan in fans {
+            do {
+                try await restoreFanControl(fan: fan)
+            } catch {
+                os_log(.error, "watchdog restore failed for fan %{public}d: %{public}@", fan, error.localizedDescription)
+            }
         }
     }
 

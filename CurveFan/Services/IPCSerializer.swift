@@ -3,6 +3,11 @@ import Foundation
 public enum IPCSerializer {
     public static let protocolVersion = 1
 
+    /// Revision of the helper's behaviour, reported in the `ping` response's
+    /// `value`. Older helpers return nil. The app reinstalls the helper when the
+    /// running one reports less than this (2 = peer code-signature pinning).
+    public static let helperRevision = 2
+
     /// Wire versions the helper will accept. 0 is the legacy raw-IPCCommand
     /// format (no envelope); anything >= 1 is a versioned envelope.
     public static let compatibleVersions: Set<Int> = [0, 1]

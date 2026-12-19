@@ -10,6 +10,7 @@ SOCKET_PATH="/var/run/curvefan-helper.socket"
 HELPER_BIN="/Library/PrivilegedHelperTools/curvefan-helper"
 PLIST_PATH="/Library/LaunchDaemons/com.curvefan.helper.plist"
 APP_DEST="/Applications/CurveFan.app"
+PIN_DIR="/Library/Application Support/CurveFan"
 
 log_info()  { echo -e "${GREEN}[INFO]${NC} $1"; }
 log_warn()  { echo -e "${YELLOW}[WARN]${NC} $1"; }
@@ -37,6 +38,11 @@ check_status() {
         echo -e "  Helper daemon: ${GREEN}RUNNING${NC}"
     else
         echo -e "  Helper daemon: ${RED}NOT RUNNING${NC}"
+    fi
+    if [ -f "$PIN_DIR/allowed-cdhashes" ]; then
+        echo -e "  Pinned app:    ${GREEN}$(tr '\n' ' ' < "$PIN_DIR/allowed-cdhashes")${NC}"
+    else
+        echo -e "  Pinned app:    ${RED}NONE (helper will reject the app)${NC}"
     fi
     if [ -f "$HELPER_BIN" ]; then
         echo -e "  Helper binary: ${GREEN}$HELPER_BIN${NC}"
@@ -99,9 +105,8 @@ do_install() {
     sudo chmod 755 "$HELPER_BIN"
     log_info "Helper binary installed"
 
-    log_info "Stopping any running helper processes..."
-    sudo pkill -9 -f curvefan-helper 2>/dev/null || true
-    sleep 0.5
+    log_info "Stopping the running helper (it restores auto fan control on SIGTERM)..."
+    sudo launchctl bootout system/com.curvefan.helper 2>/dev/null || true
 
     if [ -e "$SOCKET_PATH" ]; then
         log_info "Removing stale socket at $SOCKET_PATH..."
@@ -126,6 +131,20 @@ do_install() {
         sudo chmod -R u+rwX,go+rX "$APP_DEST"
         log_info "App installed at $APP_DEST"
     fi
+
+    # Pin the cdhash of the installed (root-owned) app: the helper accepts IPC
+    # only from this exact build.
+    log_info "Authorizing $APP_DEST for the helper..."
+    sudo codesign --verify --strict "$APP_DEST" || { log_error "App signature invalid"; exit 1; }
+    APP_CDHASH="$(codesign -dvvv "$APP_DEST" 2>&1 | sed -n 's/^CDHash=//p' | head -1)"
+    if ! printf '%s' "$APP_CDHASH" | grep -Eq '^[0-9a-f]{40}$'; then
+        log_error "Cannot read CDHash of $APP_DEST"
+        exit 1
+    fi
+    sudo install -d -o root -g wheel -m 755 "$PIN_DIR"
+    printf '%s\n' "$APP_CDHASH" | sudo tee "$PIN_DIR/allowed-cdhashes" > /dev/null
+    sudo chown root:wheel "$PIN_DIR/allowed-cdhashes"
+    sudo chmod 644 "$PIN_DIR/allowed-cdhashes"
 
     log_info "Setting up LaunchDaemon..."
     SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
@@ -159,9 +178,9 @@ PLISTEOF
     sudo chmod 644 "$PLIST_PATH"
 
     log_info "Loading daemon..."
-    sudo launchctl unload "$PLIST_PATH" 2>/dev/null || true
-    sudo launchctl load -w "$PLIST_PATH"
-    sudo launchctl kickstart -k system/com.curvefan.helper 2>/dev/null || true
+    sudo launchctl bootout system/com.curvefan.helper 2>/dev/null || true
+    sudo launchctl bootstrap system "$PLIST_PATH"
+    sudo launchctl enable system/com.curvefan.helper
 
     local ready=0
     for _ in {1..20}; do

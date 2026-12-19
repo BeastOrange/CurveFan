@@ -29,6 +29,10 @@ if [ ! -x "$HELPER_BIN" ]; then
     echo "error: cannot find helper executable at $HELPER_BIN" >&2
     exit 1
 fi
+# Ad-hoc sign the helper with the hardened runtime before embedding it; the
+# installer verifies this signature as root before installing the helper.
+codesign --force --sign - --options runtime --timestamp=none \
+    --identifier com.curvefan.helper "$HELPER_BIN"
 cp "$HELPER_BIN" "$APP_DIR/Contents/Resources/CurveFanHelper"
 chmod 755 "$APP_DIR/Contents/Resources/CurveFanHelper"
 
@@ -57,5 +61,12 @@ if [ -f "$ICON_SOURCE" ]; then
     iconutil -c icns "$ICONSET_DIR" -o "$ICON_FILE"
     cp "$ICON_FILE" "$APP_DIR/Contents/Resources/AppIcon.icns"
 fi
+
+# Sign the app last (it seals Resources, including the helper). The helper
+# pins this app's cdhash at install time and accepts IPC only from it; the
+# hardened runtime blocks DYLD injection into the pinned app.
+codesign --force --sign - --options runtime --timestamp=none \
+    --identifier com.curvefan.app "$APP_DIR"
+codesign --verify --strict "$APP_DIR"
 
 echo "Built CurveFan.app at $APP_DIR"

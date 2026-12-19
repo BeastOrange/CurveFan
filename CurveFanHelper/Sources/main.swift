@@ -9,8 +9,15 @@ import os
 @main
 enum CurveFanHelperMain {
     static func main() async {
+        // The root daemon ignores environment overrides in
+        // release builds; they exist only for the fake-SMC smoke test.
+        #if DEBUG
         let socketPath = ProcessInfo.processInfo.environment["CURVEFAN_SOCKET_PATH"] ?? "/var/run/curvefan-helper.socket"
         let fakeSMC = ProcessInfo.processInfo.environment["CURVEFAN_HELPER_FAKE_SMC"] == "1"
+        #else
+        let socketPath = "/var/run/curvefan-helper.socket"
+        let fakeSMC = false
+        #endif
         let smc = SMCService.shared
 
         if fakeSMC {
@@ -24,7 +31,9 @@ enum CurveFanHelperMain {
             os_log(.info, "CurveFanHelper daemon started, SMC connected")
         }
 
-        let handler = CommandHandler(smc: smc, fakeSMC: fakeSMC)
+        let watchdog = FanWatchdog(timeout: 30)
+        let handler = CommandHandler(smc: smc, fakeSMC: fakeSMC, watchdog: watchdog)
+        watchdog.start { fans in await handler.restoreFansForWatchdog(fans) }
         let server = SMCServer(path: socketPath, handler: handler)
         await server.start()
 
