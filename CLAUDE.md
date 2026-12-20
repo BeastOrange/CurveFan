@@ -15,7 +15,7 @@ bash build_app.sh release                # Bundle .build/release/CurveFan.app (b
 sudo bash setup.sh                       # Install helper daemon + app to /Applications
 bash setup.sh --check                    # Report installed helper/socket/app status
 bash smoke_ipc_local.sh                  # End-to-end IPC test against a fake-SMC helper (no hardware, no sudo)
-bash smoke_hardware.sh                   # IPC test against the installed helper on real hardware
+sudo bash smoke_hardware.sh              # IPC test against the installed helper (root: helper rejects unpinned peers)
 sudo bash uninstall.sh [--keep-data]     # Remove all installed artifacts
 ```
 
@@ -57,11 +57,11 @@ Manual fan control is a thermal risk, so the code restores macOS auto control ag
 
 ## Helper security model
 
-The helper accepts connections only from authorized peers — `isAuthorizedPeer` checks `LOCAL_PEERCRED`, allowing root, the helper's euid, or the console user. The socket is `chown`ed to the console user (mode 0600). The helper validates every input before acting: `validateSMCKey` (1–4 printable-ASCII bytes), `validateFanIndex` (against live `FNum`), and RPM clamping to the fan's reported `min...max`. Maintain this validation when adding commands — the helper runs as root.
+`PeerAuth.peerIsAuthorized` accepts root, or the console user **only if** the peer's code signature is valid and its cdhash is listed in the root-owned `/Library/Application Support/CurveFan/allowed-cdhashes` (written by `HelperInstaller`/`setup.sh`, checked via `LOCAL_PEERTOKEN` + `SecCodeCheckValidity`). Every rebuild of the app changes its cdhash: reinstall (`sudo bash setup.sh`) or let the app re-authorize the helper. The socket is created under umask 077 and re-`lchown`ed to the console user every 5 s (mode 0600). Max 8 concurrent connections, 5 s timeouts, max 128 keys per batch. `FanWatchdog` restores auto fan control after 30 s without IPC while a fan is manual. `ping` returns `IPCSerializer.helperRevision`; the app reinstalls older helpers. `HelperInstaller` passes its root script inline and works from a root-only snapshot of the bundle — never execute or copy user-writable files as root. The helper validates every input before acting: `validateSMCKey` (1–4 printable-ASCII bytes), `validateFanIndex` (against live `FNum`), and RPM clamping to the fan's reported `min...max`. Maintain this validation when adding commands — the helper runs as root.
 
 ## Testing notes
 
-- The helper honors `CURVEFAN_HELPER_FAKE_SMC=1` to serve canned SMC values (see `fakeReadKey`/`fakeReadKeyData` in `main.swift`), and both helper and `IPCClient` honor `CURVEFAN_SOCKET_PATH` to override the socket location. `smoke_ipc_local.sh` uses both to run a full IPC round-trip with no hardware or sudo.
+- DEBUG builds of the helper honor `CURVEFAN_HELPER_FAKE_SMC=1` (which also skips cdhash pinning) to serve canned SMC values (see `fakeReadKey`/`fakeReadKeyData` in `main.swift`), and both helper and `IPCClient` honor `CURVEFAN_SOCKET_PATH` to override the socket location. `smoke_ipc_local.sh` uses both to run a full IPC round-trip with no hardware or sudo.
 - Keep hardware-dependent logic behind `SMCService` so `swift test` stays deterministic. Tests cover curve interpolation/validation, SMC decoding, key DB, presets, and IPC framing/protocol.
 
 ## Conventions (from AGENTS.md)

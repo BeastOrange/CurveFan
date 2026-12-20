@@ -175,8 +175,20 @@ final class AppState: ObservableObject {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
         }
 
+        var reinstalledHelper = false
         for attempt in 1...5 {
-            if await ipc.ping() {
+            if let revision = await ipc.pingRevision() {
+                if revision < IPCSerializer.helperRevision && !reinstalledHelper {
+                    // Helper from an older release (e.g. without peer pinning):
+                    // replace it so the security fixes actually take effect.
+                    guard HelperInstaller.installIfNeeded(force: true) else {
+                        connectionStatus = .error("Installed helper is outdated. Please update it.")
+                        return
+                    }
+                    reinstalledHelper = true
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    continue
+                }
                 connectionStatus = .connected
                 startPolling()
                 return
@@ -186,7 +198,13 @@ final class AppState: ObservableObject {
             }
         }
 
-        if HelperInstaller.isInstalled, await ipc.legacyPing() {
+        // Helper is running (socket present) but refuses this app: it only
+        // accepts the build whose cdhash was pinned at install time, so after
+        // an app update the helper must be re-authorized once.
+        let socketPresent = await ipc.isAvailable
+        let legacyHelper = HelperInstaller.isInstalled ? await ipc.legacyPing() : false
+        let helperRefusesThisBuild = HelperInstaller.isInstalled && socketPresent
+        if !reinstalledHelper && (helperRefusesThisBuild || legacyHelper) {
             guard HelperInstaller.installIfNeeded(force: true) else {
                 connectionStatus = .error("Installed helper is outdated. Please update it.")
                 return

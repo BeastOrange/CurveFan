@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+# The helper only accepts root or the CurveFan.app build pinned at install
+# time, so run this smoke test with: sudo bash smoke_hardware.sh
 
 SOCKET_PATH="${CURVEFAN_SOCKET_PATH:-/var/run/curvefan-helper.socket}"
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"

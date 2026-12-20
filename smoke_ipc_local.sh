@@ -33,7 +33,7 @@ if [ ! -S "$SOCKET_PATH" ]; then
 fi
 
 export CURVEFAN_SOCKET_PATH="$SOCKET_PATH"
-swift "$ROOT_DIR/Scripts/ipc_send.swift" '{"ping":{}}' | grep '"success":true' >/dev/null
+swift "$ROOT_DIR/Scripts/ipc_send.swift" '{"ping":{}}' | grep '"success":true' | grep '"value":2' >/dev/null
 swift "$ROOT_DIR/Scripts/ipc_send.swift" '{"readKey":{"key":"FNum"}}' | grep '"value":1' >/dev/null
 swift "$ROOT_DIR/Scripts/ipc_send.swift" '{"readKey":{"key":"F0Ac"}}' | grep '"value":2400' >/dev/null
 swift "$ROOT_DIR/Scripts/ipc_send.swift" '{"readKeyData":{"key":"Tc0P"}}' | grep -F '"data":[42,0]' >/dev/null

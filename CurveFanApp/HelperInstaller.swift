@@ -1,36 +1,52 @@
 import AppKit
 import Foundation
 
-/// Installs the privileged helper on first launch by extracting the embedded
-/// binary from the app bundle and running a shell script with admin privileges
-/// via the native macOS password dialog (osascript).
+/// Installs (or re-authorizes) the privileged helper from the app bundle using
+/// the native macOS administrator password dialog.
+///
+/// Hardening compared with the previous implementation:
+/// - no shell script is written to a user-writable temp file: the root script
+///   is passed inline to `do shell script`, so it cannot be swapped before it runs;
+/// - as root, the app bundle is first snapshotted into a root-only staging
+///   directory; the helper, the signature checks and the pinned cdhash all come
+///   from that snapshot, so nothing user-writable is read twice;
+/// - the cdhash of the snapshotted app is pinned in a root-owned file; the helper
+///   then accepts IPC only from that exact build (see `PeerAuth`).
+///
+/// Residual risk: without Developer ID signing the app itself is the root of
+/// trust. Moving to `SMAppService.daemon` with a signed helper and a team-ID
+/// requirement would remove the need for this script entirely.
 @MainActor
 enum HelperInstaller {
 
     private static let helperDst = "/Library/PrivilegedHelperTools/curvefan-helper"
     private static let plistDst  = "/Library/LaunchDaemons/com.curvefan.helper.plist"
+    private static let pinDir    = "/Library/Application Support/CurveFan"
 
     /// Returns true if the helper binary is already installed.
     static var isInstalled: Bool {
         FileManager.default.fileExists(atPath: helperDst)
     }
 
-    /// Shows a permission dialog and installs the helper if needed.
-    /// Returns true if the helper is ready to use after this call.
+    /// Shows a permission dialog and installs or re-authorizes the helper.
+    /// `force` reinstalls even if a helper is present (outdated helper, or the
+    /// app was updated and the helper no longer recognizes this build).
+    /// Returns true if the helper is installed after this call.
     static func installIfNeeded(force: Bool = false) -> Bool {
         guard force || !isInstalled else { return true }
 
-        guard let src = Bundle.main.path(forResource: "CurveFanHelper", ofType: nil) else {
+        let appPath = Bundle.main.bundlePath
+        guard Bundle.main.path(forResource: "CurveFanHelper", ofType: nil) != nil else {
             showError("Embedded helper not found in app bundle. Re-download CurveFan.")
             return false
         }
 
         let alert = NSAlert()
-        alert.messageText = force ? "CurveFan needs to update its helper" : "CurveFan needs to install a helper"
+        alert.messageText = force ? "CurveFan needs to re-authorize its helper" : "CurveFan needs to install a helper"
         alert.informativeText = force
-            ? "The installed helper is outdated and can't talk to this app build. macOS will ask for your password once to replace it."
-            : "A privileged helper is required to read and control your fans. macOS will ask for your password once."
-        alert.addButton(withTitle: force ? "Update Helper" : "Install Helper")
+            ? "The installed helper is outdated or does not recognize this build of CurveFan (for example after an update). macOS will ask for your password once to reinstall it and authorize this build."
+            : "A privileged helper is required to read and control your fans. It will only accept commands from this build of CurveFan. macOS will ask for your password once."
+        alert.addButton(withTitle: force ? "Re-authorize Helper" : "Install Helper")
         alert.addButton(withTitle: "Quit")
         alert.alertStyle = .informational
         if alert.runModal() != .alertFirstButtonReturn {
@@ -38,48 +54,12 @@ enum HelperInstaller {
             return false
         }
 
-        let plist = plistContent()
-        // Write the install script to a temp file to avoid shell-escaping issues.
-        let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("curvefan_install_\(ProcessInfo().processIdentifier).sh")
-        let script = """
-        #!/bin/bash
-        set -e
-        mkdir -p /Library/PrivilegedHelperTools
-        cp '\(src)' '\(helperDst)'
-        chown root:wheel '\(helperDst)'
-        chmod 755 '\(helperDst)'
-
-        # Aggressively kill any stale helper (debug builds, old installs) that may
-        # still hold the socket. Without this, launchctl load succeeds but the new
-        # daemon fails to bind, leaving the app "offline".
-        pkill -9 -f curvefan-helper 2>/dev/null || true
-        sleep 1
-        rm -f /var/run/curvefan-helper.socket 2>/dev/null || true
-
-        cat > '\(plistDst)' << 'ENDPLIST'
-        \(plist)
-        ENDPLIST
-        chown root:wheel '\(plistDst)'
-        chmod 644 '\(plistDst)'
-        launchctl unload '\(plistDst)' 2>/dev/null || true
-        launchctl load -w '\(plistDst)'
-        """
-        do {
-            try script.write(to: tmp, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmp.path)
-        } catch {
-            showError("Failed to write install script: \(error.localizedDescription)")
-            return false
-        }
-
-        let appleScript = "do shell script \"\(tmp.path)\" with administrator privileges"
+        let script = rootScript(appPath: appPath)
+        let appleScript = "do shell script \"\(appleScriptEscaped(script))\" with administrator privileges"
         var errDict: NSDictionary?
         NSAppleScript(source: appleScript)?.executeAndReturnError(&errDict)
-        try? FileManager.default.removeItem(at: tmp)
 
         if let err = errDict {
-            // User cancelled the password dialog
             let msg = err[NSAppleScript.errorMessage] as? String ?? "Unknown error"
             if !msg.contains("User cancelled") {
                 showError("Helper installation failed: \(msg)")
@@ -87,6 +67,50 @@ enum HelperInstaller {
             return false
         }
         return isInstalled
+    }
+
+    /// The script run as root by `do shell script` (POSIX sh). Only `appPath`
+    /// is interpolated, shell-quoted.
+    static func rootScript(appPath: String) -> String {
+        """
+        set -eu
+        APP=\(shellQuoted(appPath))
+        LABEL=com.curvefan.helper
+        HELPER_DST=\(shellQuoted(helperDst))
+        PLIST_DST=\(shellQuoted(plistDst))
+        PIN_DIR=\(shellQuoted(pinDir))
+        STAGE="$(mktemp -d /private/var/tmp/curvefan-install.XXXXXX)"
+        trap 'rm -rf "$STAGE"' EXIT
+        ditto "$APP" "$STAGE/CurveFan.app"
+        codesign --verify --strict "$STAGE/CurveFan.app"
+        HELPER_SRC="$STAGE/CurveFan.app/Contents/Resources/CurveFanHelper"
+        codesign --verify --strict "$HELPER_SRC"
+        APP_CDHASH="$(codesign -dvvv "$STAGE/CurveFan.app" 2>&1 | sed -n 's/^CDHash=//p' | head -1)"
+        printf '%s' "$APP_CDHASH" | grep -Eq '^[0-9a-f]{40}$' || { echo "cannot read app CDHash" >&2; exit 1; }
+        launchctl bootout "system/$LABEL" 2>/dev/null || true
+        rm -f /var/run/curvefan-helper.socket
+        install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools
+        install -o root -g wheel -m 755 "$HELPER_SRC" "$HELPER_DST"
+        install -d -o root -g wheel -m 755 "$PIN_DIR"
+        printf '%s\\n' "$APP_CDHASH" > "$STAGE/allowed-cdhashes"
+        install -o root -g wheel -m 644 "$STAGE/allowed-cdhashes" "$PIN_DIR/allowed-cdhashes"
+        cat > "$STAGE/helper.plist" <<'ENDPLIST'
+        \(plistContent())
+        ENDPLIST
+        install -o root -g wheel -m 644 "$STAGE/helper.plist" "$PLIST_DST"
+        launchctl bootstrap system "$PLIST_DST"
+        launchctl enable "system/$LABEL"
+        """
+    }
+
+    static func shellQuoted(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    static func appleScriptEscaped(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
     }
 
     private static func showError(_ message: String) {

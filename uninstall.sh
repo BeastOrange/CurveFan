@@ -10,7 +10,12 @@ log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 HELPER_BIN="/Library/PrivilegedHelperTools/curvefan-helper"
 PLIST_PATH="/Library/LaunchDaemons/com.curvefan.helper.plist"
 DATA_HOME="${SUDO_USER:-$USER}"
-DATA_DIR="$(eval echo "~$DATA_HOME")/Library/Application Support/CurveFan"
+DATA_HOME_DIR="$(dscl . -read "/Users/$DATA_HOME" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+if [ -z "$DATA_HOME_DIR" ] || [ ! -d "$DATA_HOME_DIR" ]; then
+    log_error "Cannot resolve home directory for $DATA_HOME"
+    exit 1
+fi
+DATA_DIR="$DATA_HOME_DIR/Library/Application Support/CurveFan"
 KEEP_DATA=0
 
 for arg in "$@"; do
@@ -32,12 +37,14 @@ if [ "$(id -u)" != "0" ]; then
 fi
 
 log_info "Stopping CurveFan daemon..."
-sudo launchctl unload "$PLIST_PATH" 2>/dev/null || true
+launchctl bootout system/com.curvefan.helper 2>/dev/null || true
 
 log_info "Removing files..."
 rm -f "$HELPER_BIN"
 rm -f "$PLIST_PATH"
 rm -rf /Applications/CurveFan.app
+rm -rf "/Library/Application Support/CurveFan"
+rm -f /var/run/curvefan-helper.socket
 
 if [ "$KEEP_DATA" = "1" ]; then
     log_info "Keeping user data."

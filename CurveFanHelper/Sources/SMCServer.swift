@@ -12,6 +12,7 @@ actor SMCServer {
     private let handler: CommandHandler
     private var listenFD: Int32 = -1
     private var acceptTask: Task<Void, Never>?
+    private var ownerTask: Task<Void, Never>?
 
     init(path: String, handler: CommandHandler) {
         self.path = path
@@ -36,16 +37,20 @@ actor SMCServer {
         }
 
         let addrLength = socklen_t(MemoryLayout<sockaddr_un>.size)
+        // Create the socket node with 0600 from the start so
+        // there is no window between bind() and chmod() where it is reachable.
+        let previousUmask = umask(0o077)
         let bindResult = withUnsafePointer(to: &addr) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPointer in
                 Darwin.bind(fd, sockaddrPointer, addrLength)
             }
         }
+        umask(previousUmask)
         guard bindResult == 0 else {
             fatalError("bind() failed: \(String(cString: strerror(errno)))")
         }
 
-        configureSocketPermissions()
+        Self.configureSocketPermissions(path: path)
         guard listen(fd, 5) == 0 else { fatalError("listen() failed") }
         os_log(.info, "listening on %{public}@", path)
 
@@ -54,11 +59,23 @@ actor SMCServer {
         acceptTask = Task.detached { [handler] in
             Self.runAcceptLoop(listenFD: acceptFD, handler: handler)
         }
+        // The daemon starts at boot before anyone logs in (console owner = root),
+        // and the console user can change: keep the socket owned by whoever is
+        // at the console now.
+        let socketPath = path
+        ownerTask = Task.detached {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                Self.configureSocketPermissions(path: socketPath)
+            }
+        }
     }
 
     func stop() async {
         acceptTask?.cancel()
         acceptTask = nil
+        ownerTask?.cancel()
+        ownerTask = nil
         if listenFD >= 0 {
             close(listenFD)
             listenFD = -1
@@ -66,16 +83,32 @@ actor SMCServer {
         unlink(path)
     }
 
+    /// Cap concurrent connections so a local peer cannot
+    /// exhaust helper threads/file descriptors.
+    private static let connectionSlots = DispatchSemaphore(value: 8)
+
     private static func runAcceptLoop(listenFD: Int32, handler: CommandHandler) {
         while !Task.isCancelled {
+            connectionSlots.wait()
             let client = accept(listenFD, nil, nil)
             guard client >= 0 else {
+                connectionSlots.signal()
                 if Task.isCancelled { return }
                 continue
             }
+            // A peer that connects and never sends a full frame must not hold
+            // a slot forever.
+            var timeout = timeval(tv_sec: 5, tv_usec: 0)
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            var noSigPipe: Int32 = 1
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
             DispatchQueue.global().async { [handler] in
                 Task {
-                    defer { close(client) }
+                    defer {
+                        close(client)
+                        connectionSlots.signal()
+                    }
                     guard PeerAuth.peerIsAuthorized(socket: client) else {
                         os_log(.error, "rejected unauthorized IPC peer")
                         return
@@ -109,14 +142,16 @@ actor SMCServer {
         }
     }
 
-    private func configureSocketPermissions() {
+    private static func configureSocketPermissions(path: String) {
         let consoleUID = PeerAuth.currentConsoleUID()
-        if consoleUID != 0 {
-            chown(path, uid_t(consoleUID), getgid())
-            chmod(path, 0o600)
-        } else {
-            chmod(path, 0o660)
+        var st = stat()
+        // lstat + S_IFSOCK: never follow or chown anything that is not our socket.
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK else { return }
+        if st.st_uid != consoleUID {
+            lchown(path, consoleUID, 0)
         }
+        // Root-only until a console user exists; never group-accessible.
+        chmod(path, 0o600)
     }
 }
 
