@@ -39,6 +39,7 @@ struct FansView: View {
                 CurveSummaryGroup(
                     preset: activeCurvePreset,
                     curve: selectedCurve,
+                    pidLabel: state.pidLabel,
                     minRPM: selectedRow?.info.minRPM ?? state.minRPM,
                     maxRPM: selectedRow?.info.maxRPM ?? state.maxRPM
                 )

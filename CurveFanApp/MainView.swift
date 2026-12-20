@@ -90,7 +90,7 @@ struct MainView: View {
 
     private var controlState: MenuControlState {
         guard isConnected else { return .offline }
-        if let pid = state.pidLabel { return .curve(pid) }
+        if let pid = state.pidLabel { return .pid(pid) }
         if state.isManualMode { return .manual }
         if let activePresetName { return .curve(activePresetName) }
         if fanInfo?.mode == .manual { return .externalManual }
@@ -158,13 +158,14 @@ private struct MetricPill: View {
 
 // MARK: - MenuControlState
 enum MenuControlState: Equatable {
-    case offline, system, curve(String), manual, externalManual
+    case offline, system, curve(String), pid(String), manual, externalManual
 
     var title: String {
         switch self {
         case .offline: return "Helper offline"
         case .system: return "macOS has control"
         case .curve: return "CurveFan curve active"
+        case .pid: return "CurveFan PID active"
         case .manual: return "CurveFan manual override"
         case .externalManual: return "Manual mode detected"
         }
@@ -175,6 +176,7 @@ enum MenuControlState: Equatable {
         case .offline: return "Fan data is unavailable"
         case .system: return "System Auto restores native fan behavior"
         case .curve(let name): return "\(name) curve is writing safe RPM targets"
+        case .pid(let label): return "\(label) is holding target temperature"
         case .manual: return "Fixed RPM target is active"
         case .externalManual: return "Current fan mode is manual outside this session"
         }
@@ -182,7 +184,7 @@ enum MenuControlState: Equatable {
 
     var isCurveFanControl: Bool {
         switch self {
-        case .curve, .manual: return true
+        case .curve, .pid, .manual: return true
         default: return false
         }
     }
@@ -191,7 +193,7 @@ enum MenuControlState: Equatable {
         switch self {
         case .offline: return .red
         case .system: return .green
-        case .curve: return .blue
+        case .curve, .pid: return .blue
         case .manual: return .orange
         case .externalManual: return .orange
         }

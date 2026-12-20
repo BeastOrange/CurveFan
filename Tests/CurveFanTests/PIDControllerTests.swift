@@ -80,4 +80,22 @@ final class PIDControllerTests: XCTestCase {
         XCTAssertEqual(temp, 70, accuracy: 1.5)
         XCTAssertTrue((1000...4900).contains(rpm))
     }
+
+    func testNonFiniteTemperatureIgnoredWithoutPoisoningState() {
+        var pid = PIDController(settings: PIDSettings(targetTemperature: 70))
+        let initial = pid.update(temperature: 70, dt: 2, minRPM: 1000, maxRPM: 4900, currentRPM: 2200)
+        XCTAssertEqual(pid.update(temperature: .nan, dt: 2, minRPM: 1000, maxRPM: 4900, currentRPM: 2200), initial)
+        XCTAssertEqual(pid.update(temperature: .infinity, dt: 2, minRPM: 1000, maxRPM: 4900, currentRPM: 2200), initial)
+        XCTAssertEqual(pid.filteredTemperature, 70)
+    }
+
+    func testSettingsSanitizedClampsAndReplacesInvalidValues() {
+        let dirty = PIDSettings(targetTemperature: 150, kp: -10, ki: .nan, kd: .infinity, sensorKey: "")
+        let clean = dirty.sanitized()
+        XCTAssertEqual(clean.targetTemperature, PIDSettings.targetRange.upperBound)
+        XCTAssertEqual(clean.kp, 0)
+        XCTAssertEqual(clean.ki, PIDSettings.default.ki)
+        XCTAssertEqual(clean.kd, PIDSettings.default.kd)
+        XCTAssertEqual(clean.sensorKey, SensorSelection.hottestKey)
+    }
 }

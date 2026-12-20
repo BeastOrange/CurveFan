@@ -152,6 +152,12 @@ struct FanControlsGroup: View {
                     .frame(width: 250)
                 }
 
+                if let pid = state.pidLabel {
+                    Text("\(pid) temperature target is active — adjust on the Fans page.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Divider()
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -204,7 +210,7 @@ struct FanControlsGroup: View {
         Binding(
             get: {
                 if state.isManualMode { return .manual }
-                if !(state.activePreset?.isAuto ?? false) { return .curve }
+                if let preset = state.activePreset, !preset.isAuto { return .curve }
                 return .system
             },
             set: { mode in

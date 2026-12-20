@@ -151,7 +151,9 @@ actor SMCServer {
             lchown(path, consoleUID, 0)
         }
         // Root-only until a console user exists; never group-accessible.
-        chmod(path, 0o600)
+        if (st.st_mode & 0o7777) != 0o600 {
+            chmod(path, 0o600)
+        }
     }
 }
 

@@ -29,6 +29,18 @@ public struct PIDSettings: Codable, Equatable, Sendable {
 
     public static let `default` = PIDSettings()
     public static let targetRange: ClosedRange<Double> = 40...95
+
+    /// Returns settings clamped to valid finite ranges for safe persistence/use.
+    public func sanitized() -> PIDSettings {
+        let target = targetTemperature.isFinite
+            ? min(max(targetTemperature, Self.targetRange.lowerBound), Self.targetRange.upperBound)
+            : Self.default.targetTemperature
+        let safeKp = kp.isFinite ? max(kp, 0) : Self.default.kp
+        let safeKi = ki.isFinite ? max(ki, 0) : Self.default.ki
+        let safeKd = kd.isFinite ? max(kd, 0) : Self.default.kd
+        let key = sensorKey.isEmpty ? SensorSelection.hottestKey : sensorKey
+        return PIDSettings(targetTemperature: target, kp: safeKp, ki: safeKi, kd: safeKd, sensorKey: key)
+    }
 }
 
 /// Discrete PID controller producing a fan RPM that holds a target temperature.
@@ -73,7 +85,10 @@ public struct PIDController: Sendable, Equatable {
         let lo = min(minRPM, maxRPM)
         let hi = max(minRPM, maxRPM)
         let span = Double(hi - lo)
-        let step = max(dt, 0.001)
+        guard temperature.isFinite else {
+            return lastOutput ?? currentRPM.map { min(max($0, lo), hi) } ?? lo
+        }
+        let step = dt.isFinite ? max(dt, 0.001) : 0.001
 
         if temperature >= Self.emergencyTemperature {
             filteredTemperature = temperature

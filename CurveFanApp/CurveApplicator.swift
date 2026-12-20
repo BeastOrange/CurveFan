@@ -50,8 +50,8 @@ final class CurveApplicator {
     private func applyActivePIDs(temperatures: [TemperatureReading], fanInfo: [Int: FanInfo], pollingInterval: TimeInterval) async {
         for fan in activePIDs.keys.sorted() {
             guard var pid = activePIDs[fan], let info = fanInfo[fan] else { continue }
-            guard let temp = SensorSelection.temperature(for: pid.settings.sensorKey, in: temperatures) else {
-                os_log(.error, "CurveFan PID: no temperature for sensor %{public}@", pid.settings.sensorKey)
+            guard let temp = SensorSelection.temperature(for: pid.settings.sensorKey, in: temperatures), temp.isFinite else {
+                os_log(.error, "CurveFan PID: no valid temperature for sensor %{public}@", pid.settings.sensorKey)
                 continue
             }
             let target = pid.update(

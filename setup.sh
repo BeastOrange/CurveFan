@@ -92,59 +92,71 @@ do_install() {
         HELPER_SRC=".build/release/CurveFanHelper"
     fi
 
-    log_info "Installing helper daemon..."
-    sudo mkdir -p /Library/PrivilegedHelperTools
-
-    if [ ! -f "$HELPER_SRC" ]; then
-        log_error "Cannot find CurveFanHelper binary"
+    log_info "Verifying helper and app signatures before replacing the running daemon..."
+    if [ ! -f "$HELPER_SRC" ] || [ -L "$HELPER_SRC" ]; then
+        log_error "Invalid or missing CurveFanHelper binary at $HELPER_SRC"
         exit 1
     fi
 
-    sudo cp "$HELPER_SRC" "$HELPER_BIN"
-    sudo chown root:wheel "$HELPER_BIN"
-    sudo chmod 755 "$HELPER_BIN"
-    log_info "Helper binary installed"
+    local IN_PLACE_APP=0
+    if [ -n "$APP_BUNDLE_SRC" ] && [ -d "$APP_DEST" ] && [ "$APP_BUNDLE_SRC" = "$(cd "$APP_DEST" && pwd -P)" ]; then
+        APP_SRC="$APP_DEST"
+        IN_PLACE_APP=1
+    elif [ -n "$APP_BUNDLE_SRC" ]; then
+        APP_SRC="$APP_BUNDLE_SRC"
+    elif [ -d ".build/release/CurveFan.app" ]; then
+        APP_SRC=".build/release/CurveFan.app"
+    else
+        log_error "Cannot find CurveFan.app to install"
+        exit 1
+    fi
+
+    STAGE="$(sudo mktemp -d /private/var/tmp/curvefan-setup.XXXXXX)"
+    trap 'sudo rm -rf "$STAGE"' EXIT
+    sudo ditto "$APP_SRC" "$STAGE/CurveFan.app"
+    sudo cp "$HELPER_SRC" "$STAGE/CurveFanHelper"
+    sudo codesign --verify --strict "$STAGE/CurveFanHelper" || { log_error "Helper signature invalid"; exit 1; }
+    sudo codesign --verify --strict "$STAGE/CurveFan.app" || { log_error "App signature invalid"; exit 1; }
+    APP_CDHASH="$(sudo codesign -dvvv "$STAGE/CurveFan.app" 2>&1 | sed -n 's/^CDHash=//p' | head -1)"
+    if ! printf '%s' "$APP_CDHASH" | grep -Eq '^[0-9a-f]{40}$'; then
+        log_error "Cannot read CDHash of $APP_SRC"
+        exit 1
+    fi
 
     log_info "Stopping the running helper (it restores auto fan control on SIGTERM)..."
     sudo launchctl bootout system/com.curvefan.helper 2>/dev/null || true
+    for _ in {1..10}; do
+        sudo launchctl print system/com.curvefan.helper >/dev/null 2>&1 || break
+        sleep 0.2
+    done
 
     if [ -e "$SOCKET_PATH" ]; then
         log_info "Removing stale socket at $SOCKET_PATH..."
         sudo rm -f "$SOCKET_PATH" || true
     fi
 
-    if [ -n "$APP_BUNDLE_SRC" ] && [ -d "$APP_DEST" ] && [ "$APP_BUNDLE_SRC" = "$(cd "$APP_DEST" && pwd -P)" ]; then
+    log_info "Installing helper daemon..."
+    sudo install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools
+    sudo install -o root -g wheel -m 755 "$STAGE/CurveFanHelper" "$HELPER_BIN"
+    log_info "Helper binary installed"
+
+    if [ "$IN_PLACE_APP" = "1" ]; then
         log_info "App bundle already at $APP_DEST (in-place helper install)"
     else
         log_info "Installing app bundle..."
         sudo rm -rf "$APP_DEST"
-        if [ -n "$APP_BUNDLE_SRC" ]; then
-            APP_SRC="$APP_BUNDLE_SRC"
-        elif [ -d ".build/release/CurveFan.app" ]; then
-            APP_SRC=".build/release/CurveFan.app"
-        else
-            log_error "Cannot find CurveFan.app to install"
-            exit 1
-        fi
-        sudo cp -R "$APP_SRC" "$APP_DEST"
-        sudo chown -R root:wheel "$APP_DEST"
-        sudo chmod -R u+rwX,go+rX "$APP_DEST"
+        sudo ditto "$STAGE/CurveFan.app" "$APP_DEST"
         log_info "App installed at $APP_DEST"
     fi
+    sudo chown -R root:wheel "$APP_DEST"
+    sudo chmod -R u+rwX,go+rX "$APP_DEST"
 
-    # Pin the cdhash of the installed (root-owned) app: the helper accepts IPC
+    # Pin the cdhash of the verified snapshot: the helper accepts IPC
     # only from this exact build.
     log_info "Authorizing $APP_DEST for the helper..."
-    sudo codesign --verify --strict "$APP_DEST" || { log_error "App signature invalid"; exit 1; }
-    APP_CDHASH="$(codesign -dvvv "$APP_DEST" 2>&1 | sed -n 's/^CDHash=//p' | head -1)"
-    if ! printf '%s' "$APP_CDHASH" | grep -Eq '^[0-9a-f]{40}$'; then
-        log_error "Cannot read CDHash of $APP_DEST"
-        exit 1
-    fi
     sudo install -d -o root -g wheel -m 755 "$PIN_DIR"
-    printf '%s\n' "$APP_CDHASH" | sudo tee "$PIN_DIR/allowed-cdhashes" > /dev/null
-    sudo chown root:wheel "$PIN_DIR/allowed-cdhashes"
-    sudo chmod 644 "$PIN_DIR/allowed-cdhashes"
+    printf '%s\n' "$APP_CDHASH" | sudo tee "$STAGE/allowed-cdhashes" > /dev/null
+    sudo install -o root -g wheel -m 644 "$STAGE/allowed-cdhashes" "$PIN_DIR/allowed-cdhashes"
 
     log_info "Setting up LaunchDaemon..."
     SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
@@ -178,9 +190,8 @@ PLISTEOF
     sudo chmod 644 "$PLIST_PATH"
 
     log_info "Loading daemon..."
-    sudo launchctl bootout system/com.curvefan.helper 2>/dev/null || true
-    sudo launchctl bootstrap system "$PLIST_PATH"
     sudo launchctl enable system/com.curvefan.helper
+    sudo launchctl bootstrap system "$PLIST_PATH"
 
     local ready=0
     for _ in {1..20}; do

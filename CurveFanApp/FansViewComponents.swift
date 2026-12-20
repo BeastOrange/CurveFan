@@ -212,6 +212,7 @@ struct FanStatusGroup: View {
 struct CurveSummaryGroup: View {
     let preset: Preset?
     let curve: FanCurve?
+    var pidLabel: String? = nil
     let minRPM: Double
     let maxRPM: Double
 
@@ -219,11 +220,16 @@ struct CurveSummaryGroup: View {
         CardView(title: "Control Curve", systemImage: "chart.xyaxis.line") {
             VStack(alignment: .leading, spacing: 14) {
                 LabeledContent("Active curve") {
-                    Text(preset?.name ?? "System Auto")
+                    Text(preset?.name ?? pidLabel ?? "System Auto")
                 }
 
                 if let curve, !curve.points.isEmpty {
                     CurvePointStrip(points: curve.points, minRPM: minRPM, maxRPM: maxRPM)
+                } else if let pidLabel {
+                    Text("\(pidLabel) temperature target is active instead of a curve.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     Text("System Auto is active. macOS owns the fan curve.")
                         .font(.callout)

@@ -210,10 +210,15 @@ final class AppState: ObservableObject {
                 return
             }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            if await ipc.ping() {
-                connectionStatus = .connected
-                startPolling()
-                return
+            for attempt in 1...5 {
+                if await ipc.ping() {
+                    connectionStatus = .connected
+                    startPolling()
+                    return
+                }
+                if attempt < 5 {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
             }
         }
 
@@ -300,7 +305,7 @@ final class AppState: ObservableObject {
               let settings = try? JSONDecoder().decode(PIDSettings.self, from: data) else {
             return .default
         }
-        return settings
+        return settings.sanitized()
     }
 
     /// Hold `pidSettings.targetTemperature` on all fans.

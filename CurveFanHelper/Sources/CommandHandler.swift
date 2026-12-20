@@ -70,16 +70,19 @@ struct CommandHandler: Sendable {
     }
 
     /// Watchdog path: restores the given fans to auto without closing the SMC
-    /// connection, so the helper keeps serving the app afterwards.
-    func restoreFansForWatchdog(_ fans: [Int]) async {
-        if fakeSMC { return }
+    /// connection, returning any fan indices that failed so the watchdog retries.
+    func restoreFansForWatchdog(_ fans: [Int]) async -> [Int] {
+        if fakeSMC { return [] }
+        var failed: [Int] = []
         for fan in fans {
             do {
                 try await restoreFanControl(fan: fan)
             } catch {
                 os_log(.error, "watchdog restore failed for fan %{public}d: %{public}@", fan, error.localizedDescription)
+                failed.append(fan)
             }
         }
+        return failed
     }
 
     /// Restores all fans to auto mode for graceful shutdown. Idempotent.
@@ -157,7 +160,7 @@ struct CommandHandler: Sendable {
         // Newer SMC firmware (M5, and M4 on recent macOS such as Mac mini M4 on
         // macOS 27) has no `Ftst` diagnostic-unlock key: the mode key is
         // written directly. Use the Ftst sequence only where the key exists.
-        guard await hasFtstUnlock() else {
+        guard try await hasFtstUnlock() else {
             try await setFanMode(fan: fan, mode: FanMode.manual.rawValue)
             return
         }
@@ -178,7 +181,7 @@ struct CommandHandler: Sendable {
             return
         }
         try await setFanMode(fan: fan, mode: FanMode.auto.rawValue)
-        if await hasFtstUnlock() {
+        if try await hasFtstUnlock() {
             try await smc.writeData("Ftst", bytes: SMCDecoder.shared.encode(0, as: .ui8))
         }
     }
@@ -233,10 +236,16 @@ struct CommandHandler: Sendable {
     }
 
     /// True only when the chip generation uses the Ftst unlock AND the key
-    /// actually exists in this SMC firmware.
-    private func hasFtstUnlock() async -> Bool {
+    /// actually exists in this SMC firmware. Only `SMCError.keyNotFound` is
+    /// treated as absent; other SMC errors propagate.
+    private func hasFtstUnlock() async throws -> Bool {
         if ChipGen.current() == .m5Gen { return false }
-        return (try? await smc.keyInfo("Ftst")) != nil
+        do {
+            _ = try await smc.keyInfo("Ftst")
+            return true
+        } catch SMCError.keyNotFound {
+            return false
+        }
     }
 
     private func modeKey(for fan: Int) async throws -> String {

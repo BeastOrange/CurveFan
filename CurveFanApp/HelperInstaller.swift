@@ -60,8 +60,9 @@ enum HelperInstaller {
         NSAppleScript(source: appleScript)?.executeAndReturnError(&errDict)
 
         if let err = errDict {
+            let code = err[NSAppleScript.errorNumber] as? Int
             let msg = err[NSAppleScript.errorMessage] as? String ?? "Unknown error"
-            if !msg.contains("User cancelled") {
+            if code != -128 && !msg.contains("User cancelled") {
                 showError("Helper installation failed: \(msg)")
             }
             return false
@@ -84,10 +85,17 @@ enum HelperInstaller {
         ditto "$APP" "$STAGE/CurveFan.app"
         codesign --verify --strict "$STAGE/CurveFan.app"
         HELPER_SRC="$STAGE/CurveFan.app/Contents/Resources/CurveFanHelper"
+        [ -f "$HELPER_SRC" ] && [ ! -L "$HELPER_SRC" ] || { echo "invalid embedded helper" >&2; exit 1; }
         codesign --verify --strict "$HELPER_SRC"
         APP_CDHASH="$(codesign -dvvv "$STAGE/CurveFan.app" 2>&1 | sed -n 's/^CDHash=//p' | head -1)"
         printf '%s' "$APP_CDHASH" | grep -Eq '^[0-9a-f]{40}$' || { echo "cannot read app CDHash" >&2; exit 1; }
         launchctl bootout "system/$LABEL" 2>/dev/null || true
+        i=0
+        while [ "$i" -lt 10 ]; do
+            launchctl print "system/$LABEL" >/dev/null 2>&1 || break
+            sleep 0.2
+            i=$((i + 1))
+        done
         rm -f /var/run/curvefan-helper.socket
         install -d -o root -g wheel -m 755 /Library/PrivilegedHelperTools
         install -o root -g wheel -m 755 "$HELPER_SRC" "$HELPER_DST"
@@ -98,8 +106,8 @@ enum HelperInstaller {
         \(plistContent())
         ENDPLIST
         install -o root -g wheel -m 644 "$STAGE/helper.plist" "$PLIST_DST"
-        launchctl bootstrap system "$PLIST_DST"
         launchctl enable "system/$LABEL"
+        launchctl bootstrap system "$PLIST_DST"
         """
     }
 

@@ -10,7 +10,7 @@ log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 HELPER_BIN="/Library/PrivilegedHelperTools/curvefan-helper"
 PLIST_PATH="/Library/LaunchDaemons/com.curvefan.helper.plist"
 DATA_HOME="${SUDO_USER:-$USER}"
-DATA_HOME_DIR="$(dscl . -read "/Users/$DATA_HOME" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+DATA_HOME_DIR="$(dscl . -read "/Users/$DATA_HOME" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p' | head -1)"
 if [ -z "$DATA_HOME_DIR" ] || [ ! -d "$DATA_HOME_DIR" ]; then
     log_error "Cannot resolve home directory for $DATA_HOME"
     exit 1
