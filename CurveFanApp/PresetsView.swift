@@ -435,6 +435,7 @@ private struct PresetEditorView: View {
             if state.temperatures.isEmpty {
                 Text("No readable temperature sensors").tag("")
             } else {
+                Text(SensorSelection.hottestName).tag(SensorSelection.hottestKey)
                 ForEach(state.temperatures, id: \.key) { sensor in
                     Text("\(sensor.name) (\(sensor.key))").tag(sensor.key)
                 }

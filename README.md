@@ -50,9 +50,11 @@ CurveFan sits in your menu bar and gives you direct control over fan speed throu
 - **System Auto** — one click restores macOS native fan control
 - **Fan curve presets** — Quiet, Balanced, MaxCool with real-time SMC writes
 - **Manual RPM** — fixed target with hardware bounds clamping
+- **Temperature target (PID)** — hold a chosen temperature (40–95 °C); filtered measurement, anti-windup, bumpless start, slew-limited, max RPM at ≥95 °C; gains tunable in *Advanced tuning*
+- **Hottest-sensor tracking** — presets and PID follow the hottest CPU/GPU/memory sensor by default (a specific sensor can still be chosen)
 - **Batch SMC reads** — all temperature keys fetched in a single IPC round trip
 - **Wake-event recovery** — re-applies manual settings after system sleep
-- **Apple Silicon M1–M5** — generation-aware SMC key database and unlock sequences
+- **Apple Silicon M1–M5** — generation-aware SMC key database and unlock sequences (the `Ftst` unlock is used only where the SMC firmware has it, e.g. not on Mac mini M4 with macOS 27)
 
 ## Architecture
 

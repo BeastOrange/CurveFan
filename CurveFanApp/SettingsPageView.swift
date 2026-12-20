@@ -70,7 +70,7 @@ private struct SettingsHelperGroup: View {
             }
 
             LabeledContent("Primary sensor") {
-                Text(state.defaultSensorKey.isEmpty ? "Pending" : state.defaultSensorKey)
+                Text(state.sensorDisplayName(state.defaultSensorKey))
             }
 
             HStack {
